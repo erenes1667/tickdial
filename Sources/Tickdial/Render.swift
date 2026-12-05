@@ -248,16 +248,17 @@ private func film(_ model: AppModel, focus: Meeting, row: Meeting, into dir: URL
         }
     }
 
-    func encode(_ folder: URL, _ options: [String], to name: String) throws {
+    func encode(_ folder: URL, _ options: [String], to name: String, skipping seconds: Double = 0) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: ffmpeg)
         process.arguments = ["-y", "-loglevel", "error", "-framerate", "\(Int(fps))",
+                             "-start_number", "\(Int(seconds * fps))",
                              "-i", folder.appendingPathComponent("f%04d.png").path]
             + options + ["-map_metadata", "-1", "-fflags", "+bitexact", dir.appendingPathComponent(name).path]
         try process.run()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else { throw RSVPError("ffmpeg failed.") }
-        print("\(name)  \(Int(length)) s")
+        print("\(name)  \(Int(length - seconds)) s")
     }
 
     let temp = FileManager.default.temporaryDirectory.appendingPathComponent("tickdial-frames-\(getpid())")
@@ -267,9 +268,11 @@ private func film(_ model: AppModel, focus: Meeting, row: Meeting, into dir: URL
                ["-c:v", "libx264", "-preset", "slow", "-crf", "21", "-pix_fmt", "yuv420p",
                 "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-movflags", "+faststart"], to: "motion.mp4")
     try frames(drift: false, into: temp.appendingPathComponent("gif"))
+    // The GIF skips the entrance: its first frame is what a visitor sees while it loads.
     try encode(temp.appendingPathComponent("gif"),
                ["-vf", "fps=15,scale=560:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=full[p];"
-                + "[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle", "-loop", "0"], to: "demo.gif")
+                + "[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle", "-loop", "0"],
+               to: "demo.gif", skipping: 1)
 }
 
 @MainActor
