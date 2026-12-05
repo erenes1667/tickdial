@@ -22,6 +22,12 @@ struct Prefs: Equatable {
 
     init() {}
 
+    /// The end moves along, so Settings never shows a day that ends before it starts.
+    mutating func setDayStart(_ hour: Int) {
+        dayStart = hour
+        dayEnd = max(dayEnd, hour + 1)
+    }
+
     init(_ d: UserDefaults) {
         calendars = d.stringArray(forKey: "calendars")
         menuBarStyle = d.string(forKey: "menuBarStyle").flatMap(MenuBarStyle.init) ?? menuBarStyle

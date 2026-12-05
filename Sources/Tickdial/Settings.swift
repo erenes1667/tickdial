@@ -107,7 +107,8 @@ struct SettingsView: View {
 
     private var dayRing: some View {
         Section("Day ring") {
-            Picker("Day starts", selection: setting(\.dayStart)) {
+            Picker("Day starts", selection: Binding(get: { model.prefs.dayStart },
+                                                    set: { hour in model.update { $0.setDayStart(hour) } })) {
                 ForEach(0..<24, id: \.self) { Text(hourName($0)).tag($0) }
             }
             Picker("Day ends", selection: setting(\.dayEnd)) {

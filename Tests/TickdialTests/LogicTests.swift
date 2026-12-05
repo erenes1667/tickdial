@@ -122,6 +122,14 @@ func meeting(_ title: String, _ start: String, _ end: String, _ answer: Answer? 
     #expect(Prefs(defaults) == chosen)
 }
 
+@Test func movingTheStartPastTheEndMovesTheEndAlong() {
+    var prefs = Prefs()
+    prefs.setDayStart(10)
+    #expect((prefs.dayStart, prefs.dayEnd) == (10, 18))
+    prefs.setDayStart(20)
+    #expect((prefs.dayStart, prefs.dayEnd) == (20, 21))
+}
+
 @Test func aDayEndThatIsNotAfterItsStartIsRepaired() {
     let name = "tickdial.tests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: name)!
