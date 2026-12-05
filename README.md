@@ -118,7 +118,7 @@ If [Granola](https://www.granola.ai) is installed, the next meeting gets **Grano
 
 ## Build from source
 
-Needs macOS 15 or later and either Xcode 16 or later, or just the Command Line Tools (`xcode-select --install`).
+Needs macOS 15 or later and either Xcode 26 or later, or just the Command Line Tools (`xcode-select --install`).
 
 ```sh
 git clone https://github.com/erenes1667/tickdial.git
