@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tickdial: your next meeting, counting down in the Mac menu bar</title>
+<meta name="description" content="A free, open-source Mac menu bar app. A dial of your day, a countdown to the next meeting, and one click to join.">
+<meta property="og:title" content="Tickdial">
+<meta property="og:description" content="Your next meeting, counting down in the Mac menu bar. One click to join.">
+<meta property="og:image" content="https://erenes1667.github.io/tickdial/media/panel-dark.png">
+<link rel="icon" href="media/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8; --raised: #ffffff; --ink: #08171f; --soft: #3d4a52; --line: #d9dce1;
+    --accent: #0a4f80; --on-accent: #ffffff; --bar: #e8e9ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #090b0e; --raised: #12161c; --ink: #f4f6f8; --soft: #b6bec6; --line: #252b34;
+      --accent: #7ccbff; --on-accent: #06121a; --bar: #1e1e1e;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--ink); font: 400 17px/1.55 Barlow, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:focus-visible, .panels:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  .bar { background: var(--bar); font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 500; }
+  .bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; }
+  .bar .name { font-weight: 600; }
+  .bar .live { display: flex; gap: 20px; white-space: nowrap; }
+  .bar #count { color: var(--accent); font-weight: 600; }
+  .bar #clock { color: var(--soft); }
+  body.amber #count { color: light-dark(#8a4300, #ffb547); }
+  body.red #count { color: light-dark(#a52108, #ff7a59); }
+
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 72px; align-items: center; padding-top: 72px; padding-bottom: 96px; }
+  h1 { font: 800 clamp(56px, 8vw, 104px)/0.94 "Barlow Condensed", system-ui, sans-serif; letter-spacing: -0.01em; text-wrap: balance; }
+  h1 span { display: block; color: var(--accent); }
+  .lead { font-size: 21px; line-height: 1.45; color: var(--soft); max-width: 30ch; margin-top: 28px; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; margin-top: 36px; }
+  .button { display: inline-flex; align-items: center; min-height: 56px; padding: 0 28px; border-radius: 16px; background: var(--accent); color: var(--on-accent); font-size: 19px; font-weight: 600; text-decoration: none; transition: transform 120ms ease; }
+  .button:hover { transform: translateY(-1px); }
+  .button:active { transform: scale(0.98); }
+  .plain { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; }
+  .small { font-size: 15px; color: var(--soft); margin-top: 18px; }
+  figure video { display: block; width: 100%; height: auto; aspect-ratio: 840 / 1760; border-radius: 24px; background: #101114; border: 1px solid var(--line); }
+  figcaption { font-size: 14px; color: var(--soft); margin-top: 12px; text-align: center; }
+
+  section { padding-top: 88px; padding-bottom: 88px; border-top: 1px solid var(--line); }
+  h2 { font: 700 clamp(36px, 5vw, 56px)/1 "Barlow Condensed", system-ui, sans-serif; text-wrap: balance; }
+  .split { display: grid; grid-template-columns: 5fr 7fr; gap: 64px; align-items: start; }
+  .split p { color: var(--soft); margin-top: 18px; max-width: 38ch; }
+  .shot { display: block; width: 100%; height: auto; }
+  picture .shot { max-width: 520px; border-radius: 14px; margin-left: auto; }
+
+  dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 64px; margin-top: 40px; }
+  dl div { border-top: 1px solid var(--line); padding: 22px 0 26px; }
+  dt { font-weight: 600; font-size: 20px; }
+  dd { color: var(--soft); margin-top: 6px; }
+
+  .panels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 44px; align-items: start; }
+  .panels img { display: block; width: 100%; height: auto; border-radius: 18px; }
+
+  ol { list-style: none; counter-reset: step; }
+  ol li { counter-increment: step; display: grid; grid-template-columns: 56px 1fr; padding: 18px 0; border-top: 1px solid var(--line); }
+  ol li::before { content: counter(step); font: 800 36px/1 "Barlow Condensed", system-ui, sans-serif; color: var(--accent); }
+  code { font: 500 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; overflow-wrap: anywhere; }
+
+  footer { border-top: 1px solid var(--line); padding: 36px 0 56px; color: var(--soft); font-size: 15px; }
+  footer a { display: inline-flex; align-items: center; min-height: 44px; margin-right: 24px; }
+
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; gap: 56px; padding-top: 48px; padding-bottom: 64px; }
+    .hero figure { width: 100%; max-width: 340px; margin: 0 auto; }
+    .split { grid-template-columns: 1fr; gap: 32px; }
+    picture .shot { margin-left: 0; }
+    dl { grid-template-columns: 1fr; }
+    .panels { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 78%; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; }
+    .panels img { scroll-snap-align: start; }
+    section { padding-top: 64px; padding-bottom: 64px; }
+  }
+  @media (max-width: 420px) { .bar #clock { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .button { transition: none; } .button:hover, .button:active { transform: none; } }
+</style>
+</head>
+<body>
+
+<div class="bar" aria-label="A demo of the Tickdial menu bar item">
+  <div class="wrap">
+    <span class="name">Tickdial</span>
+    <span class="live"><span id="count">Design review in 12m</span><span id="clock" aria-hidden="true"></span></span>
+  </div>
+</div>
+
+<main>
+  <div class="wrap hero">
+    <div>
+      <h1>Your next meeting, <span>counting down.</span></h1>
+      <p class="lead">A Mac menu bar app with a dial of your whole day and one click to join.</p>
+      <div class="actions">
+        <a class="button" href="https://github.com/erenes1667/tickdial/releases/latest/download/Tickdial.zip">Download for Mac</a>
+        <a class="plain" href="https://github.com/erenes1667/tickdial">Read the code on GitHub</a>
+      </div>
+      <p class="small">Free and open source (MIT). macOS 15 or later, Apple silicon and Intel.</p>
+    </div>
+    <figure>
+      <video id="film" src="media/motion.mp4" poster="media/poster.jpg" autoplay muted loop playsinline
+             aria-label="Tickdial counting down to a meeting: the dial and rolling digits turn from blue to amber to red, then the meeting starts"></video>
+      <figcaption>Made-up meetings. The clock is sped up between moments.</figcaption>
+    </figure>
+  </div>
+
+  <section>
+    <div class="wrap split">
+      <div>
+        <h2>It starts in the menu bar</h2>
+        <p>The next meeting and how long you have. During it, how long is left. Nothing left today, and it shows the date.</p>
+      </div>
+      <picture>
+        <source srcset="media/menubar-dark.png" media="(prefers-color-scheme: dark)">
+        <img class="shot" src="media/menubar-light.png" width="824" height="492" alt="Four menu bar states: Design review in 1h 19m, Design review 42m, in 1h 19m, and a calendar icon with today's date">
+      </picture>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>One click from the countdown</h2>
+      <div class="panels" role="group" aria-label="Three views of the panel" tabindex="0">
+        <img src="media/panel-dark.png" width="840" height="1554" loading="lazy" alt="Dark panel: the day dial, 1 hour 19 minutes to Design review, Join in Zoom and Yes, No, Maybe">
+        <img src="media/panel-light.png" width="840" height="1554" loading="lazy" alt="The same panel in light appearance">
+        <img src="media/panel-last-minutes-dark.png" width="840" height="1554" loading="lazy" alt="Last five minutes: an amber countdown ring around 4:07">
+      </div>
+      <dl>
+        <div><dt>The day as a dial</dt><dd>Every meeting is a block on the ring. The last five minutes turn the whole ring into a countdown.</dd></div>
+        <div><dt>Join where the meeting is</dt><dd>Zoom and Teams open their apps. Google Meet and other links open your browser.</dd></div>
+        <div><dt>Your calendars</dt><dd>Anything the Mac's Calendar app can see. You pick which ones to show.</dd></div>
+        <div><dt>Answer invites, if you want</dt><dd>Yes, No and Maybe for Google Calendar through the gws command line tool. Hidden until you set it up.</dd></div>
+        <div><dt>Notes with Granola</dt><dd>With Granola installed, start the note for the next meeting, alone or together with Join.</dd></div>
+        <div><dt>Nothing to sign up for</dt><dd>No account and no analytics. Your calendar is read on your Mac.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap split">
+      <div>
+        <h2>Install it</h2>
+        <p>The app is not signed with a paid Apple developer certificate, so macOS asks you to approve it once.</p>
+      </div>
+      <ol>
+        <li><span>Download and unzip, then drag Tickdial into Applications.</span></li>
+        <li><span>Open it. When macOS warns you, click Done.</span></li>
+        <li><span>In System Settings, Privacy &amp; Security, scroll down and click Open Anyway. Or run <code>xattr -dr com.apple.quarantine /Applications/Tickdial.app</code></span></li>
+        <li><span>Open it again, allow calendar access and pick your calendars.</span></li>
+      </ol>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a href="https://github.com/erenes1667/tickdial">GitHub</a>
+    <a href="https://github.com/erenes1667/tickdial/releases">All releases</a>
+    <a href="https://github.com/erenes1667/tickdial#readme">Setup guide</a>
+    <p>MIT License. Zoom, Google Meet, Microsoft Teams and Granola are trademarks of their owners. Tickdial is not affiliated with them.</p>
+  </div>
+</footer>
+
+<script>
+  // A real countdown to the next half hour on your clock, coloured the way the app does it.
+  const count = document.getElementById("count"), clock = document.getElementById("clock");
+  function tick() {
+    const now = new Date(), next = new Date(now);
+    next.setMinutes(now.getMinutes() < 30 ? 30 : 60, 0, 0);
+    const seconds = Math.round((next - now) / 1000);
+    const left = seconds <= 300 ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
+                                : Math.ceil(seconds / 60) + "m";
+    count.textContent = "Design review in " + left;
+    clock.textContent = now.toLocaleTimeString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+    document.body.className = seconds <= 60 ? "red" : seconds <= 600 ? "amber" : "";
+  }
+  tick();
+  setInterval(tick, 1000);
+
+  // With reduced motion the film waits for you.
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const film = document.getElementById("film");
+    film.autoplay = false;
+    film.pause();
+    film.controls = true;
+  }
+</script>
+</body>
+</html>

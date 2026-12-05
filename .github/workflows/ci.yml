@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - name: Test
+        run: ./test.sh
+      - name: Build the universal app
+        run: ./build.sh --zip
+      - name: Check both architectures
+        run: lipo -archs dist/Tickdial.app/Contents/MacOS/Tickdial | grep -q "x86_64 arm64"

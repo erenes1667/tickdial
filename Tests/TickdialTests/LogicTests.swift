@@ -1,0 +1,132 @@
+import Foundation
+import Testing
+@testable import Tickdial
+
+let utc: Calendar = {
+    var c = Calendar(identifier: .gregorian)
+    c.timeZone = TimeZone(identifier: "UTC")!
+    return c
+}()
+
+/// "04 17:41:30" -> 2026-12-04T17:41:30Z
+func t(_ s: String) -> Date {
+    let full = s.count == 8 ? "2026-12-\(s):00" : "2026-12-\(s)"
+    return ISO8601DateFormatter().date(from: full.replacingOccurrences(of: " ", with: "T") + "Z")!
+}
+
+func meeting(_ title: String, _ start: String, _ end: String, _ answer: Answer? = .accepted, link: MeetingLink? = nil) -> Meeting {
+    Meeting(uid: title, title: title, start: t(start), end: t(end), answer: answer, link: link)
+}
+
+// MARK: menu bar
+
+@Test func countdownToTheNextMeetingToday() {
+    let m = [meeting("Quarterly planning review", "04 19:00", "04 19:45", .needsAction)]
+    #expect(menuBarState(m, now: t("04 17:41:30"), calendar: utc)
+        == .upcoming(title: "Quarterly plan…", time: "in 1h 19m"))
+}
+
+@Test func titlesAreAboutFourteenCharactersAndNeverEndOnAJoiner() {
+    #expect(shortTitle(" Design review ") == "Design review")
+    #expect(shortTitle("Acme standup!!") == "Acme standup!!")   // exactly fourteen stays whole
+    #expect(shortTitle("Sam + Priya + Leo + Nina") == "Sam + Priya…")
+    #expect(shortTitle("Kickoff call - Acme") == "Kickoff call…")   // the 14th character is the dash
+}
+
+@Test func duringAMeetingShowsOnlyTheTimeLeft() {
+    let m = [meeting("Standup", "04 16:45", "04 17:32"), meeting("Later", "04 19:00", "04 19:45")]
+    #expect(menuBarState(m, now: t("04 16:50"), calendar: utc) == .ongoing(title: "Standup", time: "42m"))
+}
+
+@Test func theShortestTimeForm() {
+    #expect(compactDuration(minutes: 1) == "1m")
+    #expect(compactDuration(minutes: 42) == "42m")
+    #expect(compactDuration(minutes: 60) == "1h")
+    #expect(compactDuration(minutes: 65) == "1h 5m")
+    #expect(compactDuration(minutes: 232) == "3h 52m")
+}
+
+@Test func timeOnlyDropsTheTitle() {
+    let state = MenuBarState.ongoing(title: "Standup", time: "42m")
+    #expect(menuBarText(state, style: .titleAndTime) == "Standup 42m")
+    #expect(menuBarText(state, style: .timeOnly) == "42m")
+    #expect(menuBarText(.upcoming(title: "Standup", time: "in 5m"), style: .timeOnly) == "in 5m")
+    #expect(menuBarText(.iconOnly, style: .timeOnly) == "")
+}
+
+@Test func voiceOverStillHearsWholeSentences() {
+    let m = [meeting("Sam + Priya + Leo + Nina", "04 16:45", "04 17:32")]
+    #expect(menuBarSpoken(m, now: t("04 16:50"), calendar: utc) == "Sam + Priya + Leo + Nina, 42m left")
+    #expect(menuBarSpoken(m, now: t("04 16:40"), calendar: utc) == "Sam + Priya + Leo + Nina, starts in 5m")
+    #expect(menuBarSpoken([], now: t("04 16:40"), calendar: utc) == "No meetings left today")
+}
+
+@Test func nothingLeftTodayIsIconOnlyEvenWithMeetingsTomorrow() {
+    let m = [meeting("Standup", "04 16:45", "04 17:15"), meeting("Tomorrow", "05 17:00", "05 17:45")]
+    #expect(menuBarState(m, now: t("04 17:15"), calendar: utc) == .iconOnly)
+}
+
+@Test func declinedMeetingsDoNotCountAsLeft() {
+    let m = [meeting("Skipped", "04 19:00", "04 19:45", .declined)]
+    #expect(menuBarState(m, now: t("04 17:00"), calendar: utc) == .iconOnly)
+}
+
+@Test func theDialKeepsTwoDigitMinutes() {
+    #expect(durationText(minutes: 1) == "1m")
+    #expect(durationText(minutes: 60) == "1h")
+    #expect(durationText(minutes: 68) == "1h 08m")   // "1h 8m" reads as 1.8m at 80 points
+}
+
+// MARK: several calendars
+
+@Test func theSameMeetingOnTwoCalendarsShowsOnce() {
+    let zoom = meetingLink(url: "https://zoom.us/j/1", location: nil, notes: nil)
+    let shared = meeting("Review", "04 19:00", "04 19:45", nil, link: zoom)
+    let mine = meeting("Review", "04 19:00", "04 19:45", .needsAction, link: zoom)
+    let other = meeting("Other", "04 20:00", "04 20:30")
+    #expect(unique([shared, other, mine]) == [mine, other])   // the copy you can answer wins
+    #expect(unique([mine, shared]) == [mine])
+}
+
+// MARK: the day ring
+
+@Test func timelineCoversTheChosenHoursAndStretchesForOutliers() {
+    #expect(timelineWindow([], now: t("04 15:00"), calendar: utc, hours: 9...18) == t("04 09:00")...t("04 18:00"))
+    #expect(timelineWindow([], now: t("04 15:00"), calendar: utc, hours: 12...22) == t("04 12:00")...t("04 22:00"))
+    let late = [meeting("Late", "04 22:30", "04 23:15")]
+    #expect(timelineWindow(late, now: t("04 07:10"), calendar: utc, hours: 9...18) == t("04 07:00")...t("05 00:00"))
+}
+
+// MARK: settings
+
+@Test func settingsSurviveARoundTrip() {
+    let name = "tickdial.tests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: name)!
+    defer { defaults.removePersistentDomain(forName: name) }
+
+    let fresh = Prefs(defaults)
+    #expect(fresh.calendars == nil)   // never picked: the likely calendars are used
+    #expect(fresh.menuBarStyle == .titleAndTime)
+    #expect((fresh.dayStart, fresh.dayEnd) == (9, 18))
+    #expect(!fresh.answerInvites && fresh.granola)
+
+    var chosen = fresh
+    chosen.calendars = []
+    chosen.menuBarStyle = .timeOnly
+    (chosen.dayStart, chosen.dayEnd) = (12, 22)
+    chosen.answerInvites = true
+    chosen.googleCalendar = "me@acme.example"
+    chosen.gwsPath = "/opt/gws"
+    chosen.granola = false
+    chosen.save(to: defaults)
+    #expect(Prefs(defaults) == chosen)
+}
+
+@Test func aDayEndThatIsNotAfterItsStartIsRepaired() {
+    let name = "tickdial.tests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: name)!
+    defer { defaults.removePersistentDomain(forName: name) }
+    defaults.set(18, forKey: "dayStart")
+    defaults.set(9, forKey: "dayEnd")
+    #expect(Prefs(defaults).hours == 18...19)
+}
