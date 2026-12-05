@@ -18,6 +18,13 @@ func googleUID(_ externalID: String) -> String { externalID.components(separated
 /// The answer control shows only when you turned it on and there is a tool to write with.
 func canAnswer(switchedOn: Bool, gws: String?) -> Bool { switchedOn && gws != nil }
 
+/// Guest addresses that mean you, for invites the system doesn't flag as yours (it often
+/// doesn't for Google accounts): the one in Settings and the account's own. Never a
+/// calendar's name: a shared calendar is usually named after its owner.
+func myAddresses(setting: String, account: String) -> Set<String> {
+    Set([setting, account].filter { $0.contains("@") }.map { "mailto:\($0.lowercased())" })
+}
+
 /// A path you set wins outright; if it is wrong, say so rather than running another one.
 func findGWS(chosen: String, usual: [String], exists: (String) -> Bool) -> String? {
     chosen.isEmpty ? usual.first(where: exists) : exists(chosen) ? chosen : nil

@@ -127,7 +127,9 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSWindowDelegate {
         button.image = text.isEmpty ? menuBarIcon(on: model.now, calendar: model.calendar) : nil
         button.imagePosition = text.isEmpty ? .imageOnly : .noImage
         button.title = text
-        button.setAccessibilityLabel(menuBarSpoken(model.meetings, now: model.now, calendar: model.calendar))
+        button.setAccessibilityLabel(model.access == .granted
+            ? menuBarSpoken(model.meetings, now: model.now, calendar: model.calendar)
+            : "Tickdial needs calendar access")
     }
 
     // MARK: - Settings

@@ -41,11 +41,9 @@ func loadMeetings(_ store: EKEventStore, _ chosen: [EKCalendar], me: String, now
     return unique(events)
 }
 
-/// Your own status on the invite. `isCurrentUser` is not always set for Google accounts, so
-/// an address also counts: the one in Settings, or the account or calendar named after it.
+/// Your own status on the invite.
 private func answer(of event: EKEvent, me: String) -> Answer? {
-    let mine = Set([me, event.calendar?.title ?? "", event.calendar?.source?.title ?? ""]
-        .filter { $0.contains("@") }.map { "mailto:\($0.lowercased())" })
+    let mine = myAddresses(setting: me, account: event.calendar?.source?.title ?? "")
     let guest = event.attendees?.first { $0.isCurrentUser || mine.contains($0.url.absoluteString.lowercased()) }
     guard let guest else { return nil }
     switch guest.participantStatus {

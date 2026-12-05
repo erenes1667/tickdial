@@ -61,6 +61,15 @@ let listJSON = Data("""
     #expect(findGWS(chosen: "", usual: usual, exists: { _ in false }) == nil)
 }
 
+// MARK: which guest is you
+
+@Test func onlyYourSettingAndYourAccountCountAsYou() {
+    // A shared calendar is often named after its owner, so calendar names never count.
+    #expect(myAddresses(setting: "Me@Acme.example", account: "me@acme.example") == ["mailto:me@acme.example"])
+    #expect(myAddresses(setting: "primary", account: "iCloud") == [])
+    #expect(myAddresses(setting: "", account: "other@acme.example") == ["mailto:other@acme.example"])
+}
+
 // MARK: the control is optional
 
 @Test func yesNoMaybeNeedsBothTheSwitchAndTheTool() {
