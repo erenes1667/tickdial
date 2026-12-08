@@ -71,6 +71,34 @@ func meeting(_ title: String, _ start: String, _ end: String, _ answer: Answer? 
     #expect(menuBarState(m, now: t("04 17:00"), calendar: utc) == .iconOnly)
 }
 
+// MARK: the Today list
+
+private func today(_ all: [Meeting], at now: String) -> [String] {
+    dayList(all, now: t(now), calendar: utc).map { "\($0.meeting.title): \($0.mark ?? "-")" }
+}
+
+@Test func todayListsTheWholeDayAndMarksTheNextMeeting() {
+    let m = [meeting("Late", "04 21:30", "04 22:00"), meeting("Standup", "04 16:45", "04 17:00"),
+             meeting("Review", "04 19:00", "04 19:45"), meeting("Tomorrow", "05 09:00", "05 09:30")]
+    #expect(today(m, at: "04 17:24") == ["Standup: -", "Review: Next in 1h 36m", "Late: -"])
+}
+
+@Test func aRunningMeetingReadsNowAndNothingElseReadsNext() {
+    let m = [meeting("Review", "04 19:00", "04 19:45"), meeting("Late", "04 21:30", "04 22:00")]
+    #expect(today(m, at: "04 19:03") == ["Review: Now · 42m left", "Late: -"])
+}
+
+@Test func aMeetingRunningBesideTheFeaturedOneAlsoReadsNow() {
+    let m = [meeting("Workshop", "04 18:00", "04 20:00"), meeting("Review", "04 19:00", "04 19:45")]
+    #expect(focusMeeting(m, now: t("04 19:15"), calendar: utc)?.title == "Review")
+    #expect(today(m, at: "04 19:15") == ["Workshop: Now · 45m left", "Review: Now · 30m left"])
+}
+
+@Test func aDeclinedMeetingIsListedButNeverMarked() {
+    let m = [meeting("Skipped", "04 19:00", "04 20:00", .declined), meeting("Review", "04 19:30", "04 19:45")]
+    #expect(today(m, at: "04 19:10") == ["Skipped: -", "Review: Next in 20m"])
+}
+
 @Test func theDialKeepsTwoDigitMinutes() {
     #expect(durationText(minutes: 1) == "1m")
     #expect(durationText(minutes: 60) == "1h")

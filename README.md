@@ -25,7 +25,7 @@
 - Click it for a dial of your day: every meeting is a block on a ring, with the wait to the next one burning down. In the last five minutes the whole ring becomes the countdown.
 - The color follows the clock: blue, then amber from ten minutes, then red from one. The Join button grows and starts to glow. With Reduce Motion on, things fade instead of moving.
 - Join takes one click. Zoom opens in the Zoom app, Teams in the Teams app, Google Meet and anything else in your browser.
-- Today and tomorrow are listed underneath, with Join on each row.
+- Today and tomorrow are listed underneath, with Join on each row. Today holds the whole day: the next meeting is marked with its countdown, and anything running says Now with the time left.
 - If you want them, you can answer invites with [Yes / No / Maybe](#yes--no--maybe-optional) and start a [Granola](#granola-optional) note for the meeting.
 - It follows your light or dark appearance and can open at login.
 

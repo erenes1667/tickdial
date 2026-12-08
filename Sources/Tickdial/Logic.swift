@@ -46,6 +46,20 @@ func focusMeeting(_ all: [Meeting], now: Date, calendar: Calendar) -> Meeting? {
     return left.filter { $0.start <= now }.max { $0.start < $1.start } ?? left.first
 }
 
+/// Today's list: every meeting of the day in time order, the featured one included. A mark names
+/// the one to look at: the featured meeting before it starts, and any meeting running now.
+/// Declined meetings never count, so they are never marked.
+func dayList(_ all: [Meeting], now: Date, calendar: Calendar) -> [(meeting: Meeting, mark: String?)] {
+    let focus = focusMeeting(all, now: now, calendar: calendar)
+    func left(_ date: Date) -> String { compactDuration(minutes: minutesUp(from: now, to: date)) }
+    func mark(_ m: Meeting) -> String? {
+        guard m.end > now, m.answer != .declined else { return nil }
+        if m.start <= now { return "Now · \(left(m.end)) left" }
+        return m.id == focus?.id ? "Next in \(left(m.start))" : nil
+    }
+    return meetings(on: now, from: all, calendar: calendar).map { ($0, mark($0)) }
+}
+
 // MARK: - Words
 
 func minutesUp(from: Date, to: Date) -> Int {
@@ -204,11 +218,11 @@ func lanes(_ day: [Meeting]) -> [String: Int] {
 
 /// Height of the Today and Tomorrow lists when they have to scroll, nil when all of it fits.
 /// The cut always lands inside a row, so it reads as "more below".
-func listHeight(rest: Int, tomorrow: Int) -> Double? {
-    guard rest + tomorrow > 5 else { return nil }
+func listHeight(today: Int, tomorrow: Int) -> Double? {
+    guard today + tomorrow > 5 else { return nil }
     let (header, row, limit) = (27.0, 32.0, 250.0)
-    let today = rest == 0 ? 0 : header + Double(rest) * row
-    let tops = (0..<rest).map { header + Double($0) * row }
-        + (0..<tomorrow).map { today + header + Double($0) * row }
+    let first = today == 0 ? 0 : header + Double(today) * row
+    let tops = (0..<today).map { header + Double($0) * row }
+        + (0..<tomorrow).map { first + header + Double($0) * row }
     return tops.dropFirst().map { $0 + 24 }.last { $0 <= limit }
 }

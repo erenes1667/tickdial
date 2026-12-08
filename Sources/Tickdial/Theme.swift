@@ -50,6 +50,8 @@ struct Skin {
     }
     func accent(urgency: Double) -> RGBA { blend(accents, urgency, mix) }
     func fill(urgency: Double) -> RGBA { blend(fills, urgency, mix) }
+    /// Small words in the mood colour, on a wash of it: leaned toward the text colour to stay readable.
+    func ink(urgency: Double) -> RGBA { mix(accent(urgency: urgency), text, 0.4) }
 
     private static func stops(_ hex: [UInt32]) -> [RGBA] { hex.map { RGBA(hex: $0) } }
 

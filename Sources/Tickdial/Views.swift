@@ -1,5 +1,5 @@
 // The popover: one continuous object, no cards. Mood background, the day dial, the
-// meeting, Join, one sliding answer control, then the rest of today and tomorrow.
+// meeting, Join, one sliding answer control, then all of today and tomorrow.
 // Width 380, edges at 20 / 360. Type: 11 / 13 / 17 / display.
 // Drawn as a pure function of (model, Moment); see Motion.swift.
 import SwiftUI
@@ -96,7 +96,10 @@ struct PopoverScene: View {
 
     @ViewBuilder private func day(_ accent: RGBA) -> some View {
         let focus = focus
-        let today = model.today(moment.now)
+        let listed = dayList(model.meetings, now: moment.now, calendar: model.calendar)
+        let today = listed.map(\.meeting)
+        let marks = Dictionary(listed.compactMap { row in row.mark.map { (row.meeting.id, $0) } },
+                               uniquingKeysWith: { first, _ in first })
         let tomorrow = model.tomorrow(moment.now)
         let next = tomorrow.first { $0.answer != .declined }
         let move = focus.flatMap { f in model.move?.id == f.id ? model.move : nil }
@@ -128,25 +131,32 @@ struct PopoverScene: View {
                 .enters(moment, 0.16)
         }
 
-        let rest = today.filter { $0.id != focus?.id }
         let lists = VStack(spacing: 0) {
-            if !rest.isEmpty { section("Today", rest, from: 0) }
-            section("Tomorrow", tomorrow, from: rest.count)
+            if !today.isEmpty { section("Today", today, from: 0, accent: accent, marks: marks) }
+            section("Tomorrow", tomorrow, from: today.count, accent: accent)
         }
         .padding(.horizontal, 8)   // room for the hover fill inside the clip
         // The window grows with an open row, so its answer never hides below the fold.
         Group {
-            if let base = listHeight(rest: rest.count, tomorrow: tomorrow.count) {
-                let height = CGFloat(base) + (rest + tomorrow).reduce(0) { $0 + opened($1).height }
+            if let base = listHeight(today: today.count, tomorrow: tomorrow.count) {
+                let height = CGFloat(base) + (today + tomorrow).reduce(0) { $0 + opened($1).height }
                 let fade = LinearGradient(stops: [.init(color: .black, location: 0),
                                                   .init(color: .black, location: 1 - 14 / height),
                                                   .init(color: .clear, location: 1)],
                                           startPoint: .top, endPoint: .bottom)
                 if scrolls {
-                    ScrollView { lists.padding(.bottom, 24) }
-                        .scrollIndicators(.never)
-                        .frame(height: height)
-                        .mask(fade)
+                    ScrollViewReader { list in
+                        ScrollView { lists.padding(.bottom, 24) }
+                            .scrollIndicators(.never)
+                            .frame(height: height)
+                            .mask(fade)
+                            // A long day opens with the featured meeting in view, not cut off below.
+                            .onChange(of: model.openedAt, initial: true) {
+                                if let focus, let i = today.firstIndex(where: { $0.id == focus.id }), i > 4 {
+                                    list.scrollTo(focus.id, anchor: .center)
+                                }
+                            }
+                    }
                 } else {
                     lists.fixedSize(horizontal: false, vertical: true)
                         .frame(height: height, alignment: .top)
@@ -198,8 +208,10 @@ struct PopoverScene: View {
         } else {
             return (0, 0, 0)
         }
-        let plain = meeting.end <= moment.now || meeting.answer == nil || !model.answering
-        let full: CGFloat = (plain ? 34 : 74) + (model.problem?.id == meeting.id ? 36 : 0)
+        // The featured meeting is answered in the card above; its row only offers Join.
+        let above = meeting.id == focus?.id
+        let plain = above || meeting.end <= moment.now || meeting.answer == nil || !model.answering
+        let full: CGFloat = (plain ? 34 : 74) + (!above && model.problem?.id == meeting.id ? 36 : 0)
         return (part, full * min(1.05, max(0, part)), min(1, max(0, reveal)))
     }
 
@@ -334,9 +346,10 @@ struct PopoverScene: View {
         }
     }
 
-    // MARK: the rest of the days
+    // MARK: the days
 
-    private func section(_ title: String, _ items: [Meeting], from index: Int) -> some View {
+    private func section(_ title: String, _ items: [Meeting], from index: Int, accent: RGBA,
+                         marks: [String: String] = [:]) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Text(title)
@@ -356,7 +369,7 @@ struct PopoverScene: View {
                     .frame(height: 32)
             }
             ForEach(Array(items.enumerated()), id: \.element.id) { i, meeting in
-                row(meeting)
+                row(meeting, mark: marks[meeting.id], accent: accent)
                     .enters(moment, 0.2 + Double(index + i) * 0.012)
             }
         }
@@ -376,19 +389,23 @@ struct PopoverScene: View {
         }
     }
 
-    private func row(_ meeting: Meeting) -> some View {
+    /// `mark` is "Next in 5m" or "Now · 12m left": it takes the status's place and the row
+    /// wears the urgency colour. A save in flight, or a failed one, still speaks first.
+    private func row(_ meeting: Meeting, mark: String?, accent: RGBA) -> some View {
         let ended = meeting.end <= moment.now
         let declined = meeting.answer == .declined
         let dim = ended || declined
         let (open, detail, reveal) = opened(meeting)
-        let (word, wordColour) = status(meeting)
+        let unsaved = model.saving?.id == meeting.id || model.problem?.id == meeting.id
+        let featured = meeting.id == focus?.id
+        let (word, wordColour) = mark.flatMap { unsaved ? nil : ($0, skin.ink(urgency: mood)) } ?? status(meeting)
         return VStack(spacing: 0) {
             Button { model.expand(model.expanded == meeting.id ? nil : meeting.id) } label: {
                 HStack(spacing: 10) {
-                    Swatch(answer: meeting.answer, colour: dim ? skin.tertiary : skin.secondary)
+                    Swatch(answer: meeting.answer, colour: mark != nil ? accent : dim ? skin.tertiary : skin.secondary)
                     Text(clockText(meeting.start))
                         .font(.system(size: 13).monospacedDigit())
-                        .foregroundStyle(Color(dim ? skin.tertiary : skin.secondary))
+                        .foregroundStyle(Color(mark != nil ? skin.text : dim ? skin.tertiary : skin.secondary))
                         .frame(width: 58, alignment: .trailing)
                     Text(meeting.title)
                         .font(.system(size: 13))
@@ -397,15 +414,16 @@ struct PopoverScene: View {
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     Text(word)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
                         .foregroundStyle(Color(wordColour))
+                        .fixedSize()   // the title gives way, never the countdown
                 }
                 .frame(height: 32)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(clockText(meeting.start)), \(meeting.title), \(words(meeting.answer))\(ended ? ", ended" : "")")
-            .accessibilityHint(model.answering ? "Shows join and answer" : "Shows join")
+            .accessibilityLabel("\(clockText(meeting.start)), \(meeting.title), \(words(meeting.answer))\(ended ? ", ended" : "")\(mark.map { ", \($0)" } ?? "")")
+            .accessibilityHint(model.answering && !featured ? "Shows join and answer" : "Shows join")
 
             if open > 0.001 {
                 VStack(alignment: .leading, spacing: 8) {
@@ -418,7 +436,7 @@ struct PopoverScene: View {
                         rowJoin(meeting).padding(.trailing, -8)   // its words end where the statuses end
                     }
                     .frame(height: 28)
-                    if !ended { answers(meeting, height: 32) }
+                    if !ended && !featured { answers(meeting, height: 32) }
                 }
                 .opacity(reveal)
                 .offset(y: moment.still ? 0 : -6 * (1 - reveal))
@@ -426,9 +444,17 @@ struct PopoverScene: View {
                 .clipped()
             }
         }
-        .background(RoundedRectangle(cornerRadius: 10)
-            .fill(Color(skin.glass.opacity(max(min(1, open), model.hover == meeting.id ? 1 : 0))))
-            .padding(.horizontal, -8))
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 10)
+            ZStack {
+                shape.fill(Color(skin.glass.opacity(max(min(1, open), model.hover == meeting.id ? 1 : 0))))
+                if mark != nil {   // above the hover fill, which would bleach it in light
+                    shape.fill(Color(accent.opacity(0.14)))
+                    shape.strokeBorder(Color(accent.opacity(0.4)), lineWidth: 1)
+                }
+            }
+            .padding(.horizontal, -8)
+        }
         .onHover { inside in
             model.hover = inside ? meeting.id : nil
             // It stays open once it is: closing on the way to the footer would move the footer.

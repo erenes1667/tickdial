@@ -81,6 +81,15 @@ func textStaysReadableOnEveryBackgroundColour(_ s: Skin) {
         #expect(contrast(s.accents[0], wash) >= 4.5, "quiet Join on \(stop)")
     }
     #expect(contrast(s.onThumb, s.thumb) >= 4.5)
+    // The Next / Now row: small words in the mood colour on a wash of it, plain or hovered.
+    for (mood, mesh) in zip([0, 0.5, 1], s.meshes) {
+        for stop in mesh {
+            for face in [stop, s.glass.over(stop)] {
+                let wash = s.accent(urgency: mood).opacity(0.14).over(face)
+                #expect(contrast(s.ink(urgency: mood), wash) >= 4.5, "mark on \(face)")
+            }
+        }
+    }
     for mesh in s.meshes {
         for stop in mesh { #expect(contrast(s.error, stop) >= 4.5, "error on \(stop)") }
     }
@@ -107,12 +116,12 @@ func textStaysReadableOnEveryBackgroundColour(_ s: Skin) {
 }
 
 @Test func aShortListShowsEverythingAndALongOneEndsHalfWayThroughARow() {
-    #expect(listHeight(rest: 2, tomorrow: 2) == nil)
-    #expect(listHeight(rest: 3, tomorrow: 2) == nil)
+    #expect(listHeight(today: 2, tomorrow: 2) == nil)
+    #expect(listHeight(today: 3, tomorrow: 2) == nil)
     // Section headers are 27, rows 32. The cut is always inside a row, never after a header.
-    #expect(listHeight(rest: 5, tomorrow: 4) == 238)   // header, five rows, header, most of a row
-    #expect(listHeight(rest: 6, tomorrow: 4) == 211)       // header, five rows, most of the sixth
-    #expect(listHeight(rest: 0, tomorrow: 9) == 243)
+    #expect(listHeight(today: 5, tomorrow: 4) == 238)   // header, five rows, header, most of a row
+    #expect(listHeight(today: 6, tomorrow: 4) == 211)       // header, five rows, most of the sixth
+    #expect(listHeight(today: 0, tomorrow: 9) == 243)
 }
 
 @Test func joinIsOnlyQuietWhileTheMoodIsCalm() {
