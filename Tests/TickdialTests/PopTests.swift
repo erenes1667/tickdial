@@ -1,0 +1,195 @@
+// The countdown pop-up's rules, then the real controller and window under a stand-in menu bar item.
+// The meetings are made up and nothing is pressed, so nothing is joined.
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+import Testing
+@testable import Tickdial
+
+private let noon = Demo.date(9, 12)
+private func call(_ title: String, _ start: Date, link: MeetingLink? = Demo.zoom, answer: Answer? = .accepted) -> Meeting {
+    Demo.meeting(title, start, 30, answer, link)
+}
+
+@Test func backToBackAndSameMinuteMeetingsGetOnePopUpEach() {
+    let first = call("A", Demo.date(9, 11, 30)), second = call("B", noon)
+    // The first one ends as the second starts: the second is still counted.
+    #expect(popTarget([first, second], now: Demo.date(9, 11, 59), counted: [first.start])?.id == second.id)
+    // Two in the same minute: the one with a link, and only once.
+    let lunch = call("Lunch", noon, link: nil)
+    #expect(popTarget([lunch, second], now: Demo.date(9, 11, 59), counted: [])?.id == second.id)
+    #expect(popTarget([lunch, second], now: Demo.date(9, 11, 59), counted: [noon]) == nil)
+}
+
+@Test func noPopUpForAStartThatPassedDuringSleepOrForAnInviteYouDeclined() {
+    #expect(popTarget([call("A", noon)], now: noon.addingTimeInterval(0.1), counted: []) == nil)
+    #expect(popTarget([call("A", noon)], now: noon.addingTimeInterval(3600), counted: []) == nil)
+    #expect(popTarget([call("A", noon, answer: .declined)], now: Demo.date(9, 11), counted: []) == nil)
+}
+
+@Test func thePopUpSitsUnderTheItemOnItsOwnScreen() {
+    let main = CGRect(x: 0, y: 0, width: 1470, height: 956)
+    // A second display to the left of the main one, with its own menu bar.
+    let side = CGRect(x: -1920, y: 100, width: 1920, height: 1080)
+    let item = CGRect(x: -300, y: 1156, width: 150, height: 24)
+    let frame = popFrame(item: item, screen: side, visible: CGRect(x: -1920, y: 100, width: 1920, height: 1056))
+    #expect(side.contains(frame) && frame.midX == item.midX && frame.maxY < item.minY)
+    // Hard against the right edge it stays on the screen.
+    let edge = popFrame(item: CGRect(x: 1440, y: 932, width: 30, height: 24), screen: main,
+                        visible: CGRect(x: 0, y: 0, width: 1470, height: 932))
+    #expect(edge.maxX == main.maxX && edge.maxY <= 932)
+}
+
+@MainActor
+private func rig(_ meetings: [Meeting]) -> (CountdownPop, AppModel, NSWindow) {
+    _ = NSApplication.shared
+    let model = Demo.model()
+    model.meetings = meetings
+    let item = NSWindow(contentRect: NSRect(x: 400, y: 500, width: 140, height: 24), styleMask: .borderless,
+                        backing: .buffered, defer: false)
+    item.isReleasedWhenClosed = false
+    return (CountdownPop(model: model) { item }, model, item)
+}
+
+@MainActor @Test func oneTimerIsAimedAtTheNextStartAndFollowsCancelledAndMovedMeetings() {
+    let soon = Date().addingTimeInterval(3600)
+    let (pop, model, _) = rig([call("A", soon)])
+    pop.schedule()
+    #expect(pop.armed == soon && pop.panel == nil)   // no window until it is time
+    model.meetings = [call("A", soon.addingTimeInterval(900))]
+    pop.schedule()
+    #expect(pop.armed == soon.addingTimeInterval(900))
+    model.meetings = []
+    pop.schedule()
+    #expect(pop.armed == nil)
+    model.meetings = [call("A", soon)]
+    var prefs = model.prefs
+    prefs.popUp = false
+    model.pretend(prefs)
+    pop.schedule()
+    #expect(pop.armed == nil)
+    prefs.popUp = true
+    model.pretend(prefs)
+    pop.replan()
+    #expect(pop.armed == soon)
+}
+
+@MainActor @Test func theWindowNeverTakesTheKeyboardAndIsReleasedWhenItHides() async throws {
+    let meeting = call("A", Date().addingTimeInterval(2))
+    let (pop, model, item) = rig([meeting])
+    weak var window: NSPanel?
+    autoreleasepool {
+        pop.show(meeting, lead: 3, granola: false, dry: true)
+        window = pop.panel
+        #expect(window?.canBecomeKey == false && window?.canBecomeMain == false)
+        #expect(window?.styleMask.contains(.nonactivatingPanel) == true)
+        #expect(window.map { $0.frame.maxY < item.frame.minY } == true)
+    }
+    autoreleasepool { pop.close() }
+    #expect(pop.panel == nil && pop.meeting == nil)
+    try await Task.sleep(for: .seconds(0.6))
+    #expect(window?.isVisible != true && window?.contentView == nil)
+
+    // Cancelled, declined or switched off while it is up: it goes.
+    for change: (AppModel) -> Void in [
+        { $0.meetings = [] },
+        { $0.meetings[0].answer = .declined },
+        { var p = $0.prefs; p.popUp = false; $0.pretend(p) },
+    ] {
+        model.meetings = [meeting]
+        var on = model.prefs
+        on.popUp = true
+        model.pretend(on)
+        pop.show(meeting, lead: 3, granola: false, dry: false)
+        change(model)
+        pop.schedule()
+        #expect(pop.panel == nil)
+    }
+    // Joined from the panel.
+    pop.show(meeting, lead: 3, granola: false, dry: true)
+    pop.joined(meeting)
+    #expect(pop.panel == nil)
+}
+
+@MainActor @Test func theTimerShowsItJustBeforeTheStartAndItHidesByItselfWithoutALink() async throws {
+    let meeting = call("Lunch", Date().addingTimeInterval(3.8), link: nil)
+    let (pop, _, _) = rig([meeting])
+    pop.schedule()
+    #expect(pop.panel == nil)
+    try await Task.sleep(for: .seconds(1.0))
+    #expect(pop.meeting?.id == meeting.id)           // up 3.4 s before the start
+    try await Task.sleep(for: .seconds(5.5))
+    #expect(pop.panel == nil && pop.armed == nil)    // gone 1.2 s after it
+}
+
+@MainActor
+private func click(_ window: NSWindow, x: CGFloat, y: CGFloat) {
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        window.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: y), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1)!)
+    }
+}
+
+// A dry run: pressing only closes.
+@MainActor @Test func eachButtonTakesItsClickAndTheEmptySpaceDoesNot() async throws {
+    let meeting = call("A", Date().addingTimeInterval(0.5))
+    let (pop, _, _) = rig([meeting])
+    for x in [popSize.width / 2 - 31, popSize.width / 2 + 31] {
+        pop.show(meeting, lead: 3, granola: true, dry: true)
+        try await Task.sleep(for: .seconds(2.2))     // landed and split
+        let window = try #require(pop.panel)
+        click(window, x: 8, y: 8)
+        try await Task.sleep(for: .seconds(0.2))
+        #expect(pop.panel != nil)
+        click(window, x: x, y: popSize.height - 42)
+        try await Task.sleep(for: .seconds(0.2))
+        #expect(pop.panel == nil)
+    }
+}
+
+@MainActor @Test func escapeClosesIt() async throws {
+    let meeting = call("A", Date().addingTimeInterval(30))
+    let (pop, _, _) = rig([meeting])
+    pop.show(meeting, lead: 3, granola: false, dry: true)
+    var event: EventRef?
+    CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, 0, &event)
+    SendEventToEventTarget(try #require(event), GetApplicationEventTarget())
+    ReleaseEvent(event)
+    try await Task.sleep(for: .seconds(0.2))
+    #expect(pop.panel == nil)
+}
+
+@MainActor @Test func joiningEarlyOrFromThePanelMeansNoPopUp() {
+    let meeting = call("A", Date().addingTimeInterval(120))
+    let (pop, _, _) = rig([meeting])
+    pop.schedule()
+    #expect(pop.armed == meeting.start)
+    pop.joined(meeting)
+    #expect(pop.armed == nil)
+}
+
+/// Pixels that differ from clear, to check what the scene draws.
+@MainActor private func ink(_ scene: PopScene) -> Int {
+    let renderer = ImageRenderer(content: scene)
+    let image = renderer.cgImage!
+    let rep = NSBitmapImageRep(cgImage: image)
+    var n = 0
+    for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+        for y in stride(from: 0, to: rep.pixelsHigh, by: 2) where rep.colorAt(x: x, y: y)!.alphaComponent > 0.5 { n += 1 }
+    }
+    return n
+}
+
+@MainActor @Test func noLinkFadesAwayOneButtonWithoutGranolaAndReduceMotionDoesNotTravel() {
+    func scene(_ service: Service?, granola: Bool, t: Double, still: Bool = false) -> PopScene {
+        PopScene(service: service, granola: granola, t: t, lead: 3, still: still)
+    }
+    #expect(ink(scene(nil, granola: true, t: -1.5)) > 100)
+    #expect(ink(scene(nil, granola: true, t: 1.2)) == 0)
+    // Granola off or missing: one button, about half the paint of two.
+    let one = ink(scene(.zoom, granola: false, t: 3)), two = ink(scene(.zoom, granola: true, t: 3))
+    #expect(one > 100 && Double(two) > Double(one) * 1.6)
+    // Reduce Motion: the disc is already in place as it fades in.
+    #expect(ink(scene(.zoom, granola: true, t: -2.5, still: true)) > 100)
+}

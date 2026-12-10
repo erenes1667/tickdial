@@ -20,3 +20,5 @@ jobs:
         run: ./build.sh --zip
       - name: Check both architectures
         run: lipo -archs dist/Tickdial.app/Contents/MacOS/Tickdial | grep -q "x86_64 arm64"
+      - name: Run the Intel half
+        run: arch -x86_64 dist/Tickdial.app/Contents/MacOS/Tickdial --render "$RUNNER_TEMP/intel" --stills

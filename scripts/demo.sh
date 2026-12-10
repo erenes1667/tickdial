@@ -10,7 +10,7 @@ tmp="$(mktemp -d)"
 TZ=UTC "$(swift build $flags -c release --show-bin-path)/Tickdial" --render "$tmp" \
   -AppleLanguages '(en)' -AppleLocale en_US
 mkdir -p docs/media
-for f in demo.gif motion.mp4 panel-dark.png panel-light.png panel-last-minutes-dark.png \
+for f in demo.gif motion.mp4 pop.gif pop.mp4 panel-dark.png panel-light.png panel-last-minutes-dark.png \
          panel-during-dark.png panel-during-light.png menubar-dark.png menubar-light.png settings-dark.png; do
   cp "$tmp/$f" docs/media/
 done

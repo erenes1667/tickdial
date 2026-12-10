@@ -166,3 +166,29 @@ private func today(_ all: [Meeting], at now: String) -> [String] {
     defaults.set(9, forKey: "dayEnd")
     #expect(Prefs(defaults).hours == 18...19)
 }
+
+@Test func thePopUpPicksTheNextStartYouHaveNotDeclinedAndCountsToZero() {
+    let now = Demo.date(9, 11, 59)
+    let declined = Demo.meeting("No", Demo.date(9, 12), 30, .declined, Demo.zoom)
+    let noLink = Demo.meeting("Lunch", Demo.date(9, 12), 30, nil, nil)
+    let call = Demo.meeting("Call", Demo.date(9, 12), 30, .accepted, Demo.zoom)
+    #expect(popTarget([declined, noLink, call], now: now, counted: [])?.id == call.id)
+    #expect(popTarget([declined, noLink, call], now: now, counted: [call.start]) == nil)
+    #expect(popTarget([call], now: Demo.date(9, 12), counted: []) == nil)
+
+    #expect([-3, -2.01, -2, -1, -0.01, 0, 5].map { popDigit(t: $0, lead: 3) } == [3, 3, 2, 1, 1, 0, 0])
+    #expect(popDigit(t: -3.4, lead: 3) == 3)
+    #expect(popEnd(hasLink: true) == 60 && popEnd(hasLink: false) < 2)
+}
+
+@Test func thePopUpIsOnFromThreeSecondsUnlessYouSayOtherwise() {
+    let name = "tickdial.tests.pop"
+    let d = UserDefaults(suiteName: name)!
+    d.removePersistentDomain(forName: name)
+    #expect(Prefs(d).popUp && Prefs(d).popSeconds == 3)
+    var p = Prefs(d)
+    (p.popUp, p.popSeconds) = (false, 5)
+    p.save(to: d)
+    #expect(Prefs(d) == p)
+    d.removePersistentDomain(forName: name)
+}

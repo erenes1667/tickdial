@@ -11,10 +11,10 @@ extension Color {
 let popoverWidth: CGFloat = 380
 
 /// The icons of the meeting apps installed on this Mac, loaded once.
-private let serviceIcons: [Service: CGImage] = [
+let serviceIcons: [Service: CGImage] = [
     .zoom: appIcon("us.zoom.xos"), .teams: appIcon("com.microsoft.teams2", "com.microsoft.teams"),
 ].compactMapValues { $0 }
-private let granolaIcon = appIcon(granolaBundleID)
+let granolaIcon = appIcon(granolaBundleID)
 
 private func clockText(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
 private func span(_ m: Meeting) -> String { (m.start..<m.end).formatted(date: .omitted, time: .shortened) }

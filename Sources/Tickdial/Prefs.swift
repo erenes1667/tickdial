@@ -10,6 +10,8 @@ struct Prefs: Equatable {
     var googleCalendar = ""         // empty: the primary calendar
     var gwsPath = ""                // empty: look in the usual places
     var granola = true              // Granola buttons, when Granola is installed
+    var popUp = true                // the countdown pop-up under the menu bar
+    var popSeconds = 3              // 3 or 5
 
     var answerCalendar: String {
         let chosen = googleCalendar.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -37,6 +39,8 @@ struct Prefs: Equatable {
         googleCalendar = d.string(forKey: "googleCalendar") ?? ""
         gwsPath = d.string(forKey: "gwsPath") ?? ""
         granola = d.object(forKey: "granola") == nil ? granola : d.bool(forKey: "granola")
+        popUp = d.object(forKey: "popUp") == nil ? popUp : d.bool(forKey: "popUp")
+        popSeconds = d.integer(forKey: "popSeconds") == 5 ? 5 : 3
     }
 
     func save(to d: UserDefaults) {
@@ -48,5 +52,7 @@ struct Prefs: Equatable {
         d.set(googleCalendar, forKey: "googleCalendar")
         d.set(gwsPath, forKey: "gwsPath")
         d.set(granola, forKey: "granola")
+        d.set(popUp, forKey: "popUp")
+        d.set(popSeconds, forKey: "popSeconds")
     }
 }

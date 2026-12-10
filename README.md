@@ -27,6 +27,7 @@
 - Join takes one click. Zoom opens in the Zoom app, Teams in the Teams app, Google Meet and anything else in your browser.
 - Today and tomorrow are listed underneath, with Join on each row. Today holds the whole day: the next meeting is marked with its countdown, and anything running says Now with the time left.
 - If you want them, you can answer invites with [Yes / No / Maybe](#yes--no--maybe-optional) and start a [Granola](#granola-optional) note for the meeting.
+- Three seconds before a meeting starts, a [countdown pop-up](#countdown-pop-up) drops from the menu bar and turns into the join button.
 - It follows your light or dark appearance and can open at login.
 
 <p align="center">
@@ -39,6 +40,25 @@
   <img src="docs/media/panel-light.png" width="280" alt="The panel in light appearance">
   <img src="docs/media/panel-last-minutes-dark.png" width="280" alt="The last five minutes: an amber countdown ring and a solid Join button">
 </p>
+
+## Countdown pop-up
+
+<p align="center">
+  <img src="docs/media/pop.gif" width="320" alt="A drop falls from the menu bar, counts 3, 2, 1, 0, and splits into two round buttons, in dark and light appearance">
+</p>
+
+Three seconds before a meeting starts, a drop falls out of the menu bar under Tickdial and counts `3 2 1 0`. At zero it splits into buttons:
+
+- the meeting app (Zoom, Google Meet or Teams), which joins,
+- and, if you use [Granola](#granola-optional), a second one that joins and starts the note.
+
+A meeting with no join link gets the countdown only. It never takes the keyboard, and it leaves after a minute, when you press a button, press Escape, click elsewhere, or join some other way. Declined invites get none, and neither does a meeting that began while the Mac was asleep.
+
+In Settings you can turn it off or count down from five. With Reduce Motion on it fades instead of moving. To see it now, with a made-up meeting six seconds away whose buttons join nothing:
+
+```sh
+open -n ~/Applications/Tickdial.app --args --pop-dry-run   # /Applications/… if that is where you put it
+```
 
 ## Install
 

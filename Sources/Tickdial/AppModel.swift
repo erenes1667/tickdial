@@ -39,6 +39,7 @@ final class AppModel {
     @ObservationIgnored let store = EKEventStore()
     @ObservationIgnored var changed: () -> Void = {}
     @ObservationIgnored var showSettings: () -> Void = {}
+    @ObservationIgnored var joined: (Meeting) -> Void = { _ in }
     /// The animation clock. The video renderer replaces it.
     @ObservationIgnored var clock: () -> Double = { Date().timeIntervalSinceReferenceDate }
     @ObservationIgnored private var intent: DispatchWorkItem?
@@ -203,6 +204,7 @@ final class AppModel {
     func openMeeting(_ meeting: Meeting, open: (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
         guard let link = meeting.link else { return }
         join(link, open: open)
+        joined(meeting)
     }
 
     func startGranola(_ meeting: Meeting) {

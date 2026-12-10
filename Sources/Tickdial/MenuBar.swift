@@ -6,6 +6,7 @@ import os
 import SwiftUI
 
 let appID = "io.github.erenes1667.tickdial"
+let popDryRun = Notification.Name("\(appID).popDryRun")
 
 /// Only when nothing is left today: a calendar page with today's number, like the Calendar
 /// app's icon. A template drawn on demand, so it is sharp at any scale and the menu bar tints
@@ -49,6 +50,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var item: NSStatusItem!
     private var panel: FloatingPanel!
     private var settings: NSWindow?
+    private lazy var pop = CountdownPop(model: model) { [weak self] in self?.item.button?.window }
     private var timer: Timer?
     private var monitors: [Any] = []
     private var contentHeight: CGFloat = 0
@@ -67,7 +69,18 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         makeMainMenu()
         makePanel()
-        model.changed = { [weak self] in self?.drawItem() }
+        model.changed = { [weak self] in
+            self?.drawItem()
+            self?.pop.schedule()
+        }
+        model.joined = { [weak self] in self?.pop.joined($0) }
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(rehearsePop), name: popDryRun, object: nil)
+        for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(replanPop), name: name, object: nil)
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(replanPop), name: NSWorkspace.didWakeNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(dropPop), name: NSWorkspace.willSleepNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(placePop), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         model.showSettings = { [weak self] in self?.openSettings() }
         model.welcoming = !model.defaults.bool(forKey: "welcomed")
         model.refresh()
@@ -117,6 +130,14 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func refresh() {
         // EventKit posts from its own queue.
         DispatchQueue.main.async { self.model.refresh() }
+    }
+
+    @objc private func rehearsePop() { pop.rehearse() }
+    @objc private func dropPop() { pop.close(animated: false) }
+    @objc private func placePop() { pop.place() }
+    /// Queued behind the calendar reload that the same notification asks for.
+    @objc private func replanPop() {
+        DispatchQueue.main.async { self.pop.replan() }
     }
 
     private func drawItem() {

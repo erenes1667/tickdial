@@ -11,6 +11,7 @@ Usage:
   --join-dry-run [title]                 the link Join would open
   --granola-dry-run [title]              the link the Granola button would open
   --rsvp-dry-run <title> yes|no|maybe    find the Google event (read only), print the change
+  --pop-dry-run                          show the countdown pop-up for a made-up meeting in 6 s
   --render <dir> [--stills]              screenshots and demo film from made-up data
   --icon <file.png>                      the app icon, 1024 x 1024
   --now <ISO date>                       pretend it is this time
@@ -40,6 +41,14 @@ func runCommand(_ arguments: [String]) async -> Int32 {
             return 0
         case "--icon" where args.count == 2:
             try save(IconArt(), dark: true, to: URL(fileURLWithPath: args[1]), scale: 1)
+            return 0
+        case "--pop-dry-run":
+            guard NSRunningApplication.runningApplications(withBundleIdentifier: appID).count > 1 else {
+                print("Open Tickdial first: the pop-up drops from its menu bar item.")
+                return 1
+            }
+            DistributedNotificationCenter.default().postNotificationName(popDryRun, object: nil, deliverImmediately: true)
+            print("Watch under Tickdial's menu bar item: a made-up meeting starts in 6 seconds. Its buttons join nothing.")
             return 0
         case "--list", "--join-dry-run", "--granola-dry-run", "--rsvp-dry-run":
             return try await calendarCommand(args, now: now)

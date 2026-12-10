@@ -15,6 +15,7 @@ struct SettingsView: View {
                 if model.welcoming { welcome }
                 calendars
                 menuBar
+                countdownPop
                 dayRing
                 answers
                 if model.hasGranola { granola }
@@ -102,6 +103,20 @@ struct SettingsView: View {
                 Text("Title and time").tag(MenuBarStyle.titleAndTime)
                 Text("Time only").tag(MenuBarStyle.timeOnly)
             }
+        }
+    }
+
+    private var countdownPop: some View {
+        Section {
+            Toggle("Countdown pop-up", isOn: setting(\.popUp))
+            if model.prefs.popUp {
+                Picker("Counts down from", selection: setting(\.popSeconds)) {
+                    Text("3 seconds").tag(3)
+                    Text("5 seconds").tag(5)
+                }
+            }
+        } footer: {
+            Text("Drops from the menu bar just before a meeting starts, then turns into the join buttons.")
         }
     }
 

@@ -188,6 +188,21 @@ func dialAngle(_ date: Date, in window: ClosedRange<Date>) -> Double {
     return 120 + 300 * min(max(part, 0), 1)
 }
 
+// MARK: - Countdown pop-up
+
+/// The next start worth a countdown: still ahead (so none after a sleep), not declined, not already
+/// counted. Two in the same minute count once, for the one you can join.
+func popTarget(_ all: [Meeting], now: Date, counted: Set<Date>) -> Meeting? {
+    all.filter { $0.start > now && $0.answer != .declined && !counted.contains($0.start) }
+        .min { ($0.start, $0.link == nil ? 1 : 0) < ($1.start, $1.link == nil ? 1 : 0) }
+}
+
+/// The digit on the drop: 3, 2, 1 before the start, 0 from it.
+func popDigit(t: Double, lead: Int) -> Int { t < 0 ? min(lead, Int((-t).rounded(.up))) : 0 }
+
+/// Seconds after the start at which it goes away by itself: buttons stay a minute.
+func popEnd(hasLink: Bool) -> Double { hasLink ? 60 : 1.2 }
+
 // MARK: - The day
 
 /// Hours the dial covers: the chosen working day, stretched to fit outliers and "now".

@@ -96,12 +96,14 @@ func render(into dir: URL, withVideo: Bool) throws {
         try snapshot(all, dark: dark, to: dir.appendingPathComponent("settings-\(dark ? "dark" : "light").png"))
     }
 
+    try popStills(into: dir)
     if withVideo {
+        try popFilm(into: dir)
         try film(demo(), focus: focus, row: row, into: dir)
     }
 }
 
-private func backdrop(_ dark: Bool) -> RGBA { RGBA(hex: dark ? 0x101114 : 0xC9CBD1) }
+func backdrop(_ dark: Bool) -> RGBA { RGBA(hex: dark ? 0x101114 : 0xC9CBD1) }
 
 private struct MenuStrip: View {
     let model: AppModel
@@ -164,7 +166,7 @@ private struct MenuStates: View {
 /// off-screen window and asks AppKit to draw it.
 @MainActor
 private func snapshot(_ model: AppModel, dark: Bool, to url: URL) throws {
-    let height: CGFloat = model.welcoming ? 1030 : 960
+    let height: CGFloat = model.welcoming ? 1160 : 1090
     let host = NSHostingView(rootView: SettingsView(model: model, scrolls: false)
         .frame(width: 480, height: height)
         .background(Color(nsColor: .windowBackgroundColor)))
@@ -294,4 +296,93 @@ private func writePNG(_ image: CGImage?, to url: URL) throws {
     guard let data = NSBitmapImageRep(cgImage: canvas.makeImage()!).representation(using: .png, properties: [:])
     else { throw RSVPError("Could not encode \(url.lastPathComponent).") }
     try data.write(to: url)
+}
+
+// MARK: - Countdown pop-up
+
+/// A piece of menu bar with Tickdial's item, and the pop-up under it. `t` nil: no pop-up.
+private struct PopStage: View {
+    let t: Double?
+    let dark: Bool
+    var granola = true
+    var service: Service? = .zoom
+    var still = false
+
+    var body: some View {
+        // The item's middle sits 110 from the left, so the pop-up lines up under it.
+        let before = (t ?? -60) < 0
+        ZStack(alignment: .top) {
+            Color(backdrop(dark))
+            HStack(spacing: 0) {
+                Text(before ? "Design review in 1m" : "Design review 45m").frame(width: 180)
+                Spacer()
+                Text(before ? "Tue 11:59" : "Tue 12:00").padding(.trailing, 14)
+            }
+            .font(.system(size: NSFont.menuBarFont(ofSize: 0).pointSize).monospacedDigit())
+            .foregroundStyle(dark ? Color.white : Color.black)
+            .padding(.leading, 20)
+            .frame(height: 28)
+            .background(Color(RGBA(hex: dark ? 0x1E1E1E : 0xECECEC)))
+            if let t {
+                PopScene(service: service, granola: granola, t: t, lead: 3, still: still)
+                    .position(x: 110, y: 29 + popSize.height / 2)
+            }
+        }
+        .frame(width: 320, height: 136)
+    }
+}
+
+@MainActor
+private func popStills(into dir: URL) throws {
+    func still(_ name: String, _ view: some View, dark: Bool) throws {
+        try save(view, dark: dark, to: dir.appendingPathComponent("\(name).png"), scale: 3)
+        print("\(name).png")
+    }
+    for dark in [true, false] {
+        let suffix = dark ? "dark" : "light"
+        try still("pop-before-\(suffix)", PopStage(t: nil, dark: dark), dark: dark)
+        try still("pop-count-\(suffix)", PopStage(t: -1.5, dark: dark), dark: dark)
+        try still("pop-buttons-\(suffix)", PopStage(t: 3, dark: dark), dark: dark)
+    }
+    try still("pop-one-button", PopStage(t: 3, dark: true, granola: false), dark: true)
+    try still("pop-meet", PopStage(t: 3, dark: true, service: .meet), dark: true)
+    try still("pop-no-link", PopStage(t: 0.3, dark: true, service: nil), dark: true)
+    try still("pop-reduce-motion", PopStage(t: -1.5, dark: true, still: true), dark: true)
+}
+
+/// pop.mp4 and pop.gif: 3, 2, 1, 0 and the split into two buttons, dark above light, real speed.
+@MainActor
+private func popFilm(into dir: URL) throws {
+    guard let ffmpeg = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]
+        .first(where: FileManager.default.isExecutableFile(atPath:)) else { return print("No ffmpeg, no video.") }
+    let temp = FileManager.default.temporaryDirectory.appendingPathComponent("tickdial-pop-\(getpid())")
+    try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: temp) }
+    let fps = 60.0, from = -3.6, to = 2.6
+    for n in 0..<Int((to - from) * fps) {
+        let t = from + Double(n) / fps
+        let both = VStack(spacing: 4) {
+            PopStage(t: t, dark: true)
+            PopStage(t: t, dark: false).environment(\.colorScheme, .light)
+        }
+        .background(Color.black)
+        try autoreleasepool {
+            try save(both, dark: true, to: temp.appendingPathComponent(String(format: "f%04d.png", n)), scale: 3)
+        }
+    }
+    func encode(_ options: [String], to name: String) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: ffmpeg)
+        process.arguments = ["-y", "-loglevel", "error", "-framerate", "\(Int(fps))",
+                             "-i", temp.appendingPathComponent("f%04d.png").path]
+            + options + ["-map_metadata", "-1", "-fflags", "+bitexact", dir.appendingPathComponent(name).path]
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw RSVPError("ffmpeg failed.") }
+        print(name)
+    }
+    try encode(["-c:v", "libx264", "-preset", "slow", "-crf", "19", "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart"], to: "pop.mp4")
+    try encode(["-vf", "fps=30,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=full[p];"
+                + "[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle", "-loop", "0"], to: "pop.gif")
 }
