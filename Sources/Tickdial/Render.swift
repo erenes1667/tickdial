@@ -309,12 +309,14 @@ private struct PopStage: View {
     var still = false
     var hover: String?
     var closing = 0.0
+    var pressed: String?
+    var pointer: String?
 
     var body: some View {
         // The item's middle sits 110 from the left, so the pop-up lines up under it.
-        let before = (t ?? -60) < 0
+        let before = (t ?? -60) < -0.001
         let state = PopState()
-        state.hover = hover
+        (state.hover, state.pressed) = (hover, pressed)
         return ZStack(alignment: .top) {
             Color(backdrop(dark))
             HStack(spacing: 0) {
@@ -332,9 +334,9 @@ private struct PopStage: View {
                     .position(x: 110, y: 29 + popSize.height / 2)
             }
             // Where the pointer is in the film (the real one is the system's).
-            if let hover, let rect = popButtons(two: granola).dropFirst(hover == "note" ? 1 : 0).first {
+            if let pointer, let rect = popButtons(two: granola).dropFirst(pointer == "note" ? 1 : 0).first {
                 Image(nsImage: NSCursor.arrow.image)
-                    .position(x: 110 - popSize.width / 2 + rect.midX + 10, y: 29 + rect.midY + 14)
+                    .position(x: 110 - popSize.width / 2 + rect.midX + 10, y: 29 + 42 + 12)
             }
         }
         .frame(width: 320, height: 136)
@@ -352,7 +354,7 @@ private func popStills(into dir: URL) throws {
         try still("pop-before-\(suffix)", PopStage(t: nil, dark: dark), dark: dark)
         try still("pop-count-\(suffix)", PopStage(t: -1.9, dark: dark), dark: dark)
         try still("pop-buttons-\(suffix)", PopStage(t: 3, dark: dark), dark: dark)
-        try still("pop-hover-\(suffix)", PopStage(t: 3, dark: dark, hover: "note"), dark: dark)
+        try still("pop-hover-\(suffix)", PopStage(t: 3, dark: dark, hover: "note", pointer: "note"), dark: dark)
     }
     try still("pop-one-button", PopStage(t: 3, dark: true, granola: false), dark: true)
     try still("pop-meet", PopStage(t: 3, dark: true, service: .meet), dark: true)
@@ -360,8 +362,8 @@ private func popStills(into dir: URL) throws {
     try still("pop-reduce-motion", PopStage(t: -1.9, dark: true, still: true), dark: true)
 }
 
-/// pop.mp4 and pop.gif, real speed, dark above light: the count, the split, a hover on each
-/// button and the way back up; then the same with Reduce Motion.
+/// pop.mp4 and pop.gif, real speed, dark above light: the count to the start, both buttons
+/// hovered, a click and the way back up; the same with Reduce Motion; and the setting.
 @MainActor
 private func popFilm(into dir: URL) throws {
     guard let ffmpeg = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]
@@ -369,28 +371,53 @@ private func popFilm(into dir: URL) throws {
     let temp = FileManager.default.temporaryDirectory.appendingPathComponent("tickdial-pop-\(getpid())")
     try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: temp) }
-    let fps = 60.0, from = -3.95, leave = 2.8, end = 3.5     // in the pop-up's own time
-    let part = end - from
-    for n in 0..<Int(part * 2 * fps) {
-        let v = Double(n) / fps
-        let still = v >= part
-        let t = from + (still ? v - part : v)
-        let hover: String? = still || t >= leave ? nil : t >= 1.8 ? "note" : t >= 0.9 ? "join" : nil
-        func stage(_ dark: Bool) -> PopStage {
-            PopStage(t: t, dark: dark, still: still, hover: hover, closing: max(0, t - leave))
-        }
-        let both = VStack(spacing: 4) {
-            stage(true)
-            stage(false).environment(\.colorScheme, .light)
-            Text(still ? "Reduce Motion on" : "Reduce Motion off")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(height: 20)
-        }
-        .frame(width: 320)
-        .background(Color.black)
+    let fps = 60.0
+    var n = 0
+    func frame(_ view: some View) throws {
         try autoreleasepool {
-            try save(both, dark: true, to: temp.appendingPathComponent(String(format: "f%04d.png", n)), scale: 3)
+            try save(view.frame(width: 320, height: 300, alignment: .top).background(Color.black), dark: true,
+                     to: temp.appendingPathComponent(String(format: "f%04d.png", n)), scale: 3)
+        }
+        n += 1
+    }
+    func note(_ words: String) -> some View {
+        Text(words).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white).frame(height: 20)
+    }
+    // In the pop-up's own time. The join button is hovered, then the other, which is clicked;
+    // the Reduce Motion pass is left alone until it times out a minute later.
+    for still in [false, true] {
+        let from = -3.55, leave = still ? 60.0 : 4.46, end = leave + 0.7
+        var t = from
+        while t < end {
+            if still && t > 2.4 && t < 59.2 { t = 59.2 }      // the quiet minute, cut
+            let pointer: String? = still ? nil : t >= 3.2 && t < leave ? "note" : t >= 2.2 && t < 3.2 ? "join" : nil
+            let pressed: String? = !still && t >= 4.3 ? "note" : nil
+            let words = still ? (t < 59 ? "Reduce Motion on" : "Reduce Motion on: left alone, it goes after 60 seconds")
+                : t < 0.6 ? "Zero lands as the clock turns" : t < 2.2 ? "The buttons stay up to 60 seconds"
+                : t < 4.3 ? "Pointer on each button" : "Click"
+            func stage(_ dark: Bool) -> PopStage {
+                PopStage(t: t, dark: dark, still: still, hover: pointer, closing: max(0, t - leave),
+                         pressed: pressed, pointer: pointer)
+            }
+            try frame(VStack(spacing: 4) {
+                stage(true)
+                stage(false).environment(\.colorScheme, .light)
+                note(words)
+            })
+            t += 1 / fps
+        }
+    }
+    // The on/off switch, from the Settings window drawn above.
+    let settings = NSImage(contentsOf: dir.appendingPathComponent("settings-dark.png"))?
+        .cgImage(forProposedRect: nil, context: nil, hints: nil)?
+        .cropping(to: CGRect(x: 0, y: 560, width: 960, height: 270))
+    if let settings {
+        for _ in 0..<Int(2.5 * fps) {
+            try frame(VStack(spacing: 8) {
+                Spacer().frame(height: 70)
+                Image(decorative: settings, scale: 3)
+                note("In Settings: on or off, from 3 or 5 seconds")
+            })
         }
     }
     func encode(_ options: [String], to name: String) throws {

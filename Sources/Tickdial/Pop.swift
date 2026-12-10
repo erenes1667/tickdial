@@ -11,6 +11,7 @@ let popSize = CGSize(width: 180, height: 100)
 @Observable
 final class PopState {
     var hover: String?
+    var pressed: String?    // the button just clicked, held down while it takes
     var settled = false     // nothing moves any more: stop drawing frames
     var closedAt: Date?
 }
@@ -22,43 +23,46 @@ func popFrame(item: CGRect, screen: CGRect, visible: CGRect) -> CGRect {
     return CGRect(x: x, y: top - popSize.height, width: popSize.width, height: popSize.height)
 }
 
-/// "0" lands this long before the start, so the buttons are already there when it begins.
-let popEarly = 0.6
-private let popSplitAt = -0.3
+/// A digit takes this long to change, and lands exactly on its second: "0" on the start itself.
+let popRoll = 0.12
+/// The drop leaves the menu bar this long before the first digit's second.
+let popEnter = 0.4
 
-/// The liquid between two equal drops: it hugs both circles and pinches in the middle, thinner
-/// the further apart they are, until it snaps. (The usual metaball construction.)
-private func liquidNeck(from x1: CGFloat, to x2: CGFloat, y: CGFloat, radius r: CGFloat) -> Path? {
-    let d = x2 - x1, reach = r * 3.5
-    guard r > 1, d > 1, d < reach else { return nil }
-    let overlap = d < 2 * r ? acos(d / (2 * r)) : 0
-    let thin = min(max((d - 2 * r) / (reach - 2 * r), 0), 1)
-    let a = overlap + (.pi / 2 - overlap) * (0.62 - 0.34 * thin)
-    func at(_ x: CGFloat, _ angle: CGFloat) -> CGPoint { CGPoint(x: x + r * cos(angle), y: y + r * sin(angle)) }
-    let p = [at(x1, -a), at(x2, a - .pi), at(x2, .pi - a), at(x1, a)]
-    // Handles run along each circle's tangent, so there is no corner where they meet.
-    let h = r * min(1.2 + 0.9 * thin, hypot(p[1].x - p[0].x, p[1].y - p[0].y) / r * 0.62) * min(1, d / r)
-    func handle(_ q: CGPoint, _ angle: CGFloat) -> CGPoint { CGPoint(x: q.x + h * cos(angle), y: q.y + h * sin(angle)) }
-    var path = Path()
-    path.move(to: p[0])
-    path.addCurve(to: p[1], control1: handle(p[0], .pi / 2 - a), control2: handle(p[1], .pi / 2 + a))
-    path.addLine(to: p[2])
-    path.addCurve(to: p[3], control1: handle(p[2], -.pi / 2 - a), control2: handle(p[3], a - .pi / 2))
-    path.closeSubpath()
-    return path
-}
+/// The digit on the drop at `t` seconds from the start, as it is rolling in or sitting there.
+func popShown(t: Double, lead: Int) -> Int { popDigit(t: t + popRoll, lead: lead) }
 
-/// Where the button(s) sit, measured from the pop-up's top left. One: the meeting app's icon in
-/// the middle. Two: that icon, then a capsule with it and Granola's.
+private let popSplitAt = 0.1        // "0" has faded out by now
+private let popRevealAt = [0.13, 0.2]   // Join first, then Join + notes
+
+/// Where the button(s) are, measured from the pop-up's top left: tile and caption together.
 func popButtons(two: Bool) -> [CGRect] {
-    let y: CGFloat = 20, mid = popSize.width / 2
-    return two ? [CGRect(x: mid - 69, y: y, width: 44, height: 44), CGRect(x: mid - 15, y: y, width: 84, height: 44)]
-               : [CGRect(x: mid - 22, y: y, width: 44, height: 44)]
+    let mid = popSize.width / 2
+    return (two ? [mid - 33, mid + 33] : [mid]).map { CGRect(x: $0 - 27, y: 14, width: 54, height: 72) }
 }
 
 /// Which button is under the pointer.
 func popHover(_ point: CGPoint, two: Bool) -> String? {
     zip(["join", "note"], popButtons(two: two)).first { $0.1.contains(point) }?.0
+}
+
+/// One drop, or two halves still joined: circles at `x1` and `x2` with the waist pulled in by
+/// `dip` (0: a capsule, `r`: pinched through).
+private func waisted(_ x1: CGFloat, _ x2: CGFloat, y: CGFloat, r: CGFloat, dip: CGFloat) -> Path {
+    let mid = (x1 + x2) / 2, d = x2 - x1
+    var path = Path()
+    path.move(to: CGPoint(x: x1, y: y - r))
+    path.addCurve(to: CGPoint(x: mid, y: y - r + dip), control1: CGPoint(x: x1 + d * 0.22, y: y - r),
+                  control2: CGPoint(x: mid - d * 0.22, y: y - r + dip))
+    path.addCurve(to: CGPoint(x: x2, y: y - r), control1: CGPoint(x: mid + d * 0.22, y: y - r + dip),
+                  control2: CGPoint(x: x2 - d * 0.22, y: y - r))
+    path.addArc(center: CGPoint(x: x2, y: y), radius: r, startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false)
+    path.addCurve(to: CGPoint(x: mid, y: y + r - dip), control1: CGPoint(x: x2 - d * 0.22, y: y + r),
+                  control2: CGPoint(x: mid + d * 0.22, y: y + r - dip))
+    path.addCurve(to: CGPoint(x: x1, y: y + r), control1: CGPoint(x: mid - d * 0.22, y: y + r - dip),
+                  control2: CGPoint(x: x1 + d * 0.22, y: y + r))
+    path.addArc(center: CGPoint(x: x1, y: y), radius: r, startAngle: .degrees(90), endAngle: .degrees(270), clockwise: false)
+    path.closeSubpath()
+    return path
 }
 
 struct PopScene: View {
@@ -74,6 +78,8 @@ struct PopScene: View {
 
     @Environment(\.colorScheme) private var scheme
     private var skin: Skin { scheme == .dark ? .dark : .light }
+    private var surface: Color { Color(scheme == .dark ? RGBA(hex: 0x2A2F38) : RGBA.white) }
+    private var coral: Color { Color(skin.fill(urgency: 1)) }
 
     private let centre = CGPoint(x: popSize.width / 2, y: 42)
     private let radius: CGFloat = 25
@@ -86,42 +92,55 @@ struct PopScene: View {
     private func between(_ a: CGFloat, _ b: CGFloat, _ k: Double) -> CGFloat { a + (b - a) * k }
 
     var body: some View {
-        let age = t + Double(lead) + popEarly
-        let morph = service == nil ? 0 : t - popSplitAt
+        let age = t + Double(lead) + popEnter
         let two = service != nil && granola
-        // Without a link there is nothing to press: the drop goes back up right after "0".
+        let count = popShown(t: t, lead: lead)
+        let since = t + popRoll + Double(count)     // since this digit started rolling in
+        let settled = since - popRoll               // since it landed
+        // Without a link there is nothing to press: the drop goes back up after "0".
         let leaving = service == nil ? max(closing, t - 0.6) : closing
 
-        // First the drop parts in two (sep), then each part opens into its button (open),
-        // overshooting once. Leaving runs it backwards.
-        let sep = still ? (morph > 0 ? 1 : 0) : spring(morph, 0.3, 0.74) * (1 - smooth((leaving - 0.04) / 0.12))
-        let open = still ? sep : spring(morph - 0.07, 0.3, 0.66) * (1 - smooth(leaving / 0.1))
-        let rise = still ? 0 : unit((leaving - 0.14) / 0.2)
+        // Each tick squashes the drop and it rebounds, harder each time; before the next one it
+        // draws itself up. So it is never quite still.
+        let strength = count == 1 ? 0.16 : count == 2 ? 0.10 : count == 3 ? 0.06 : 0.045
+        let wobble = still || count == 0 || settled < 0 ? 0 :
+            strength * (exp(-3.4 * settled) * sin(2 * .pi * 2.4 * settled) / 0.72 - 0.45 * sin(.pi * unit((settled - 0.42) / 0.44)))
+        // On "1" a waist starts to form; the split at zero lets that tension go.
+        let tension = (still || service == nil ? 0 : count == 1 ? smooth((settled - 0.1) / 0.7) : count == 0 ? 1 : 0)
+            * (1 - unit(leaving / 0.08))
 
-        // The drop: falls and overshoots, stretched by its own speed, squashes as each second lands.
+        // The halves fly a little past their places and spring back. Leaving runs it backwards.
+        let sep = still || service == nil ? 0 : spring(t - popSplitAt, 0.24, 0.6) * (1 - smooth((leaving - 0.06) / 0.12))
+        let rise = still ? 0 : unit((leaving - 0.16) / 0.18)
+
         let fall = still ? 1 : spring(age, 0.4, 0.6)
         let speed = still ? 0 : fall - spring(age - 1.0 / 60, 0.4, 0.6)
-        let count = popDigit(t: t + popEarly, lead: lead)
-        let since = count > 0 ? Double(count) + t + popEarly : t + popEarly
-        let beat = still || count == lead || since > 0.15 || morph > 0 ? 0 : sin(.pi * since / 0.15) * 0.14
         let stretch = min(max(speed * 3.2, -0.22), 0.4) + 0.35 * sin(.pi * rise)
-        let sx = 1 - stretch * 0.55 + beat, sy = 1 + stretch - beat * 0.55
+        let sx = 1 - stretch * 0.55 + wobble, sy = 1 + stretch - wobble * 0.85
         let y = still ? centre.y : between(between(-radius, centre.y, fall), -radius * 2, rise * rise)
         let size = radius * (still ? 1 : 0.45 + 0.55 * unit(age / 0.2))
         // What ties it to the menu bar: on the way out of it, and again on the way back.
         let tie = still ? 0 : max(1 - unit(age / 0.2), rise > 0 && rise < 0.8 ? sin(.pi * rise / 0.8) : 0)
 
         let rects = popButtons(two: two)
-        let xs = rects.map { between(centre.x, $0.midX, sep) }
-        let part = two ? between(size, 19, unit(sep)) : size   // each half's radius
+        let held = 27 * tension     // the waisted drop's two centres
+        let xs = rects.enumerated().map { i, rect in
+            still ? rect.midX : between(centre.x + (two ? (i == 0 ? -held : held) / 2 : 0), rect.midX, sep)
+        }
+
+        // How far each icon has been uncovered, and the coral that is left behind it.
+        func peel(_ i: Int) -> Double {
+            still ? unit((t - 0.12) / 0.18) : unit((t - popRevealAt[i]) / 0.14) * (1 - unit(leaving / 0.08))
+        }
+        func drained(_ i: Int) -> Double {
+            still ? 0 : smooth((t - popRevealAt[i] - 0.12) / 0.16) * (1 - unit(leaving / 0.06))     // all back before they move
+        }
 
         return ZStack {
             Canvas { context, _ in
-                let coral = GraphicsContext.Shading.color(Color(skin.fill(urgency: 1)))
-                let surface = GraphicsContext.Shading.color(Color(scheme == .dark ? RGBA(hex: 0x2A2F38) : RGBA.white))
-                func blob(_ x: CGFloat, _ w: CGFloat, _ h: CGFloat) -> Path {
-                    Path(roundedRect: CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h),
-                         cornerRadius: min(w, h) / 2, style: .circular)
+                let paint = GraphicsContext.Shading.color(coral)
+                func drop(_ x: CGFloat, _ w: CGFloat, _ h: CGFloat) -> Path {
+                    Path(ellipseIn: CGRect(x: x - w, y: y - h, width: w * 2, height: h * 2))
                 }
                 if tie > 0 && y > 0 {
                     var neck = Path()
@@ -130,64 +149,54 @@ struct PopScene: View {
                     neck.addQuadCurve(to: CGPoint(x: centre.x - size * 0.8 * sx, y: y), control: CGPoint(x: centre.x - waist, y: y * 0.4))
                     neck.addLine(to: CGPoint(x: centre.x + size * 0.8 * sx, y: y))
                     neck.addQuadCurve(to: CGPoint(x: centre.x + half, y: 0), control: CGPoint(x: centre.x + waist, y: y * 0.4))
-                    context.fill(neck, with: coral)
+                    context.fill(neck, with: paint)
                 }
-                if still {          // the drop fades out where it is, the capsule fades in where it will be
-                    context.opacity = 1 - unit(morph / 0.2)
-                    context.fill(blob(centre.x, size * 2, size * 2), with: coral)
-                    guard two && morph > 0 else { return }
-                    context.opacity = unit(morph / 0.2)
-                    context.fill(blob(rects[1].midX, rects[1].width, rects[1].height), with: surface)
-                    context.stroke(blob(rects[1].midX, rects[1].width - 1, rects[1].height - 1),
-                                   with: .color(Color(skin.text.opacity(0.14))), lineWidth: 1)
+                if still {
+                    context.opacity = 1 - unit((t - 0.04) / 0.1)
+                    if service == nil { context.opacity = 1 }
+                    context.fill(drop(centre.x, size, size), with: paint)
                     return
                 }
-                guard two else {
-                    // One button: the drop shrinks away behind the icon as that grows out of it.
-                    let solo = service == nil ? 1 : max(0, 1 - open)
-                    context.fill(blob(xs[0], size * 2 * sx * solo, size * 2 * sy * solo), with: coral)
-                    return
-                }
-                if sep < 0.02 {     // still one drop
-                    context.fill(blob(centre.x, size * 2 * sx, size * 2 * sy), with: coral)
-                    return
-                }
-                if open < 0.05, let neck = liquidNeck(from: xs[0], to: xs[1], y: y, radius: part) {
-                    context.fill(neck, with: coral)
-                }
-                let solo = 1 - unit((open - 0.05) / 0.95)     // whole while the neck holds it
-                context.fill(blob(xs[0], part * 2 * solo, part * 2 * solo), with: coral)
-                // The other half stretches into the capsule, which fills it from the middle out.
-                let w = between(part * 2, rects[1].width, open), h = between(part * 2, rects[1].height, open)
-                context.fill(blob(xs[1], w, h), with: coral)
-                let wiped = unit((open - 0.3) / 0.6)
-                if wiped > 0 {
-                    context.fill(blob(xs[1], w * wiped, h * wiped), with: surface)
-                    context.stroke(blob(xs[1], w * wiped - 1, h * wiped - 1),
-                                   with: .color(Color(skin.text.opacity(0.14))), lineWidth: 1)
+                if two {
+                    let r = between(size - 5 * tension, 22, unit(sep))
+                    let d = xs[1] - xs[0]
+                    let apart = unit((d - held) / (2 * r + 14 - held))
+                    let dip = between(0.22 * r * tension, r, apart * apart)
+                    if d < 0.5 {
+                        context.fill(drop(centre.x, size * sx, size * sy), with: paint)
+                    } else if apart < 0.97 {
+                        context.fill(waisted(xs[0], xs[1], y: y, r: r * min(sy, 1.05), dip: dip), with: paint)
+                    } else {
+                        for i in 0...1 { context.fill(drop(xs[i], r * (1 - drained(i)), r * (1 - drained(i))), with: paint) }
+                    }
+                } else {
+                    // One button, or none: the one drop, drawn in at the waist like the other.
+                    let left = service == nil ? 1 : 1 - drained(0)
+                    context.fill(drop(centre.x, size * sx * left, size * sy * left), with: paint)
                 }
             }
             .compositingGroup()
             .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.22), radius: 7, y: 3)
             .allowsHitTesting(false)
 
-            if morph < 0.12 {
+            if t < popSplitAt + 0.1 {
                 digits(count, since: since)
                     .scaleEffect(x: sx, y: sy)
                     .position(x: centre.x, y: y)
                     .allowsHitTesting(false)
             }
 
-            if let service, morph > 0 {
-                button("join", joinLabel(service), "Join", at: xs[0], rects[0], open: open, y: y, morph: morph, action: join) {
+            if let service, peel(0) > 0 || (!still && sep > 0.9) {
+                button("join", joinLabel(service), "Join", rects[0], x: xs[0], y: y, peel: peel(0), at: popRevealAt[0],
+                       leaving: leaving, action: join) { _ in
                     PopLogo(service: service, size: 40)
                 }
                 if two {
-                    button("note", "\(joinLabel(service)) and start a Granola note", "Join + notes",
-                           at: xs[1], rects[1], open: open, y: y, morph: morph, action: joinWithNote) {
-                        HStack(spacing: 2) {
-                            PopLogo(service: service, size: 36)
-                            granolaLogo
+                    button("note", "\(joinLabel(service)) and start a Granola note", "+ notes", rects[1], x: xs[1], y: y,
+                           peel: peel(1), at: popRevealAt[1], leaving: leaving, action: joinWithNote) { turn in
+                        ZStack {
+                            PopLogo(service: service, size: 40)
+                            granolaBadge.rotationEffect(.degrees(turn)).offset(x: 14, y: 14)
                         }
                     }
                 }
@@ -199,69 +208,88 @@ struct PopScene: View {
         .opacity(age < 0 || (!still && rise >= 1) ? 0 : still ? unit(age / 0.25) * (1 - unit(leaving / 0.25)) : 1)
     }
 
-    /// The old number leaves through the bottom of the window before the new one is half in. At
-    /// the split the "0" leaves the same way.
+    /// The old number sinks and is gone before the new one is half there. Nothing is ever cut
+    /// by an edge. "0" fades away entirely before the drop splits.
     private func digits(_ count: Int, since: Double) -> some View {
-        let p = count == lead ? 1 : unit(since / 0.16)
-        let out = smooth(p / 0.45), come = smooth((p - 0.15) / 0.7)
-        let away = smooth((t - popSplitAt) / 0.1)
-        let h: CGFloat = 30
-        func glyph(_ n: Int) -> some View {
+        let p = count == lead ? 1 : unit(since / popRoll)
+        let out = unit(p / 0.45), come = unit((p - 0.45) / 0.55)     // never both at once
+        let away = service == nil ? 0 : unit((t - 0.04) / 0.06)
+        func glyph(_ n: Int, _ presence: Double, _ drop: CGFloat) -> some View {
             Text("\(n)").font(.system(size: 31, weight: .heavy).width(.compressed).monospacedDigit())
+                .scaleEffect(still ? 1 : 0.55 + 0.45 * presence)
+                .offset(y: still ? 0 : drop)
+                .opacity(presence)
         }
         return ZStack {
-            if p < 1 {
-                glyph(count + 1).offset(y: still ? 0 : h * out).opacity(still ? 1 - unit(p * 2) : out < 1 ? 1 : 0)
-            }
-            glyph(count)
-                .offset(y: still ? 0 : -h * (1 - come) + (service == nil ? 0 : h * away))
-                .opacity(still ? unit(p * 2 - 1) * (service == nil ? 1 : 1 - unit((t - popSplitAt) / 0.2)) : 1)
+            if p < 1 { glyph(count + 1, 1 - out, 9 * out) }
+            glyph(count, come * (1 - away), -9 * (1 - come))
         }
         .foregroundStyle(Color(skin.onFill))
-        .frame(width: 40, height: 32)
-        .clipped()
     }
 
-    @ViewBuilder private var granolaLogo: some View {
+    @ViewBuilder private var granolaBadge: some View {
         if let granolaIcon {
-            Image(decorative: granolaIcon, scale: 1).resizable().frame(width: 36, height: 36)
-                // Its tile is nearly black: a light edge keeps it apart from a dark ground.
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(.white.opacity(scheme == .dark ? 0.35 : 0), lineWidth: 1)
-                    .padding(3.5))
+            Image(decorative: granolaIcon, scale: 1).resizable().frame(width: 26, height: 26)
+                // Its tile is nearly black: a light edge keeps it apart from what is under it.
+                .overlay(RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                    .strokeBorder(.white.opacity(scheme == .dark ? 0.6 : 0.9), lineWidth: 1.25)
+                    .padding(2))
         }
     }
 
-    private func button(_ key: String, _ label: String, _ short: String, at x: CGFloat, _ rect: CGRect,
-                        open: Double, y: CGFloat, morph: Double, action: @escaping () -> Void,
-                        @ViewBuilder logo: () -> some View) -> some View {
-        let hovered = state.hover == key
-        let grown: CGFloat = hovered && !still ? 1.1 : 1
+    /// A tile and its caption. The coral opens from the middle to show the icon, which lands
+    /// from a little large; a coral edge stays for a moment.
+    private func button(_ key: String, _ label: String, _ caption: String, _ rect: CGRect, x: CGFloat, y: CGFloat,
+                        peel: Double, at reveal: Double, leaving: Double, action: @escaping () -> Void,
+                        @ViewBuilder logo: (Double) -> some View) -> some View {
+        let hovered = state.hover == key, pressed = state.pressed == key
+        let land = still ? 1 : spring(t - reveal, 0.34, 0.55)
+        let scale = (still ? 1 : 1.15 - 0.15 * land) * (still ? 1 : pressed ? 0.86 : hovered ? 1.08 : 1)
+        let turn = still ? 0 : 360 * (spring(t - reveal, 0.5, 0.82) - 1)
+        let there = still ? peel : unit((t - reveal - 0.1) / 0.08) * (1 - unit(leaving / 0.06))    // caption and edge
+        let edge = there * (1 - unit((t - 1.5) / 0.5))
+        let icon = CGPoint(x: x, y: y)
         return ZStack {
-            Button(action: action) {
-                logo()
-                    .scaleEffect(still ? 1 : max(0, open))
-                    .frame(width: rect.width, height: rect.height)
-                    .contentShape(Capsule(style: .circular))
-            }
-            .buttonStyle(PressStyle(hovered: hovered))
-            .scaleEffect(grown)
-            .opacity(still ? unit(morph / 0.2) : open > 0.12 ? 1 : 0)
-            .accessibilityLabel(label)
-            .position(x: x, y: y)
-            if hovered {
-                Text(short)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(skin.text))
-                    .fixedSize()
-                    .padding(.horizontal, 8)
-                    .frame(height: 18)
-                    .background(Capsule().fill(Color(scheme == .dark ? RGBA(hex: 0x2A2F38) : RGBA.white)))
-                    .overlay(Capsule().strokeBorder(Color(skin.hairline), lineWidth: 1))
-                    .position(x: x, y: y + rect.height / 2 + 15)
-                    .accessibilityHidden(true)
+            if hovered || pressed {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(pressed ? coral : surface)
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(coral, lineWidth: 2))
+                    .frame(width: rect.width + 4, height: rect.height - 2)
+                    .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
+                    .opacity(1 - unit(leaving / 0.06))
+                    .position(x: x, y: rect.midY - 1)
                     .allowsHitTesting(false)
             }
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(coral, lineWidth: 2)
+                .frame(width: 37, height: 37)
+                .scaleEffect(scale)
+                .opacity(edge)
+                .position(icon)
+                .allowsHitTesting(false)
+            Button(action: action) {
+                logo(turn)
+                    .frame(width: 64, height: 64)
+                    .mask(Circle().frame(width: 76 * peel, height: 76 * peel))
+                    .scaleEffect(scale)
+                    .opacity(still ? peel : peel > 0.12 ? 1 : 0)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle(hovered: hovered))
+            .accessibilityLabel(label)
+            .position(icon)
+            Text(caption)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(pressed ? Color(skin.onFill) : Color(skin.text))
+                .fixedSize()
+                .padding(.horizontal, 6)
+                .frame(height: 16)
+                .background(Capsule().fill(hovered || pressed ? Color.clear : surface))
+                .opacity(there)
+                .position(x: x, y: y + 32)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
         }
     }
 }
@@ -335,7 +363,7 @@ private struct PopLive: View {
         // Paused once everything has landed, so a pop-up left on screen costs nothing.
         TimelineView(.animation(paused: state.settled && state.closedAt == nil)) { time in
             PopScene(service: meeting.link?.service, granola: granola,
-                     t: state.settled ? max(3, time.date.timeIntervalSince(meeting.start))
+                     t: state.settled ? max(5, time.date.timeIntervalSince(meeting.start))
                                       : time.date.timeIntervalSince(meeting.start),
                      lead: lead, still: reduceMotion,
                      closing: state.closedAt.map { max(0, time.date.timeIntervalSince($0)) } ?? 0,
@@ -350,6 +378,7 @@ final class CountdownPop {
     private let model: AppModel
     private let anchor: () -> NSWindow?
     private(set) var panel: NSPanel?
+    var pressed: String? { state.pressed }
     private(set) var meeting: Meeting?
     private(set) var armed: Date?           // the start the timer is aimed at
     private var dry = false
@@ -385,7 +414,7 @@ final class CountdownPop {
         guard let next else { return }
         // Strict, so App Nap can't hold it back; early, so the window is up before the first digit.
         let source = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
-        let wait = max(0, next.start.timeIntervalSince(now) - Double(lead) - popEarly - 0.4)
+        let wait = max(0, next.start.timeIntervalSince(now) - Double(lead) - popEnter - 0.4)
         source.schedule(wallDeadline: .now() + wait, leeway: .milliseconds(20))
         source.setEventHandler { [weak self] in
             guard let self else { return }
@@ -475,16 +504,21 @@ final class CountdownPop {
         settling = settle
         let work = DispatchWorkItem { [weak self] in self?.close() }
         ending = work
-        if meeting.link != nil { DispatchQueue.main.asyncAfter(deadline: .now() + left + 2, execute: settle) }
+        if meeting.link != nil { DispatchQueue.main.asyncAfter(deadline: .now() + left + 2.4, execute: settle) }
         DispatchQueue.main.asyncAfter(wallDeadline: .now() + left + popEnd(hasLink: meeting.link != nil), execute: work)
     }
 
+    /// The button stays down for a moment, so a click never looks like the pop-up timing out.
     private func press(note: Bool) {
-        guard let meeting else { return }
-        if dry { NSLog("Pop-up dry run: pressed %@", note ? "Join + Granola" : "Join") }
-        else if note { model.joinWithGranola(meeting) }
-        else { model.openMeeting(meeting) }
-        close()
+        guard let meeting, state.pressed == nil else { return }
+        state.pressed = note ? "note" : "join"
+        let dry = dry
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [self] in
+            if dry { NSLog("Pop-up dry run: pressed %@", note ? "Join + Granola" : "Join") }
+            else if note { model.joinWithGranola(meeting) }
+            else { model.openMeeting(meeting) }
+            if self.meeting?.id == meeting.id { close() }
+        }
     }
 
     /// Escape without taking the keyboard or asking for Accessibility: a hot key that exists only

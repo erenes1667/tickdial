@@ -143,7 +143,9 @@ private func click(_ window: NSWindow, x: CGFloat, y: CGFloat) {
         try await Task.sleep(for: .seconds(0.2))
         #expect(pop.panel != nil)
         click(window, x: x, y: popSize.height - 42)
-        try await Task.sleep(for: .seconds(0.2))
+        try await Task.sleep(for: .seconds(0.05))
+        #expect(pop.panel != nil && pop.pressed == (x < popSize.width / 2 ? "join" : "note"))
+        try await Task.sleep(for: .seconds(0.4))     // held down for a moment first
         #expect(pop.panel == nil)
     }
 }
@@ -214,4 +216,64 @@ private func click(_ window: NSWindow, x: CGFloat, y: CGFloat) {
     #expect(ink(scene(0.34)) == 0)
     let left = ink(scene(0.34, still: true))
     #expect(left == 0, "\(left) pixels left")
+}
+
+/// The Zoom tile is the only strongly blue thing the pop-up draws.
+private func blue(_ rep: NSBitmapImageRep, atX x: CGFloat) -> Bool {
+    let scale = CGFloat(rep.pixelsWide) / popSize.width
+    return stride(from: x - 12, through: x - 6, by: 1).contains { px in
+        guard let c = rep.colorAt(x: Int(px * scale), y: Int(42 * scale))?.usingColorSpace(.sRGB) else { return false }
+        return c.alphaComponent > 0.9 && c.blueComponent > c.redComponent + 0.4
+    }
+}
+
+@Test func zeroLandsExactlyOnTheStart() {
+    #expect(popShown(t: -3, lead: 3) == 3 && popShown(t: -1, lead: 3) == 1)
+    #expect(popShown(t: -popRoll - 0.001, lead: 3) == 1)   // "1" until "0" starts to roll in
+    #expect(popShown(t: 0, lead: 3) == 0)                  // all the way in as the clock turns
+}
+
+@MainActor @Test func theButtonsArriveAtTheStartAndNotBefore() throws {
+    // Needs the Zoom app for its icon.
+    guard serviceIcons[.zoom] != nil else { return }
+    let tiles = popButtons(two: true).map(\.midX)
+    func rep(_ t: Double, still: Bool) -> NSBitmapImageRep {
+        let canvas = CGContext(data: nil, width: Int(popSize.width), height: Int(popSize.height), bitsPerComponent: 8, bytesPerRow: 0,
+                               space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        canvas.clear(CGRect(origin: .zero, size: popSize))
+        ImageRenderer(content: PopScene(service: .zoom, granola: true, t: t, lead: 3, still: still)).render { _, draw in draw(canvas) }
+        return NSBitmapImageRep(cgImage: canvas.makeImage()!)
+    }
+    for still in [false, true] {
+        let before = rep(0, still: still), after = rep(0.35, still: still)
+        #expect(!tiles.contains { blue(before, atX: $0) })
+        for x in tiles where !blue(after, atX: x) {
+            try? after.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "/tmp/tickdial-dbg.png"))
+            Issue.record("no icon at \(x), still \(still)")
+        }
+    }
+}
+
+/// The real controller and window, watched against the system clock.
+@MainActor @Test func inTheRealWindowTheButtonsShowWithinAThirdOfASecondOfTheStart() async throws {
+    guard serviceIcons[.zoom] != nil else { return }
+    // A whole second, like a calendar's start.
+    let start = Date(timeIntervalSinceReferenceDate: (Date().timeIntervalSinceReferenceDate + 2).rounded(.up))
+    let meeting = call("A", start)
+    let (pop, _, _) = rig([meeting])
+    pop.show(meeting, lead: 3, granola: true, dry: true)
+    defer { pop.close(animated: false) }
+    let view = try #require(pop.panel?.contentView)
+    var first: Double?
+    while first == nil && start.timeIntervalSinceNow > -1.5 {
+        try await Task.sleep(for: .milliseconds(15))
+        guard start.timeIntervalSinceNow < 0.5 else { continue }
+        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let seen = -start.timeIntervalSinceNow
+        if popButtons(two: true).map(\.midX).allSatisfy({ blue(rep, atX: $0) }) { first = seen }
+    }
+    let seen = try #require(first)
+    print("Both buttons on screen \(seen) s after the start")
+    #expect(seen > 0 && seen <= 0.35)
 }
