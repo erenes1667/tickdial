@@ -38,12 +38,22 @@ func unique(_ all: [Meeting]) -> [Meeting] {
     return order.compactMap { kept[$0] }
 }
 
+/// Which of two meetings goes first, for the menu bar and the pop-up alike: the earlier start, then
+/// the one with a link, then the accepted one, then the shorter one.
+func goesFirst(_ a: Meeting, _ b: Meeting) -> Bool {
+    func key(_ m: Meeting) -> (Date, Int, Int, Date) { (m.start, m.link == nil ? 1 : 0, m.answer == .accepted ? 0 : 1, m.end) }
+    return key(a) < key(b)
+}
+
 /// The meeting the menu bar and the top card are about: the one running now,
 /// else the next one today. Declined meetings never count.
 func focusMeeting(_ all: [Meeting], now: Date, calendar: Calendar) -> Meeting? {
     let left = meetings(on: now, from: all, calendar: calendar)
         .filter { $0.end > now && $0.answer != .declined }
-    return left.filter { $0.start <= now }.max { $0.start < $1.start } ?? left.first
+        .sorted(by: goesFirst)
+    // Running: the latest to start.
+    guard let latest = left.last(where: { $0.start <= now })?.start else { return left.first }
+    return left.first { $0.start == latest }
 }
 
 /// Today's list: every meeting of the day in time order, the featured one included. A mark names
@@ -194,7 +204,7 @@ func dialAngle(_ date: Date, in window: ClosedRange<Date>) -> Double {
 /// counted. Two in the same minute count once, for the one you can join.
 func popTarget(_ all: [Meeting], now: Date, counted: Set<Date>) -> Meeting? {
     all.filter { $0.start > now && $0.answer != .declined && !counted.contains($0.start) }
-        .min { ($0.start, $0.link == nil ? 1 : 0) < ($1.start, $1.link == nil ? 1 : 0) }
+        .min(by: goesFirst)
 }
 
 /// The digit on the drop: 3, 2, 1 before the start, 0 from it.

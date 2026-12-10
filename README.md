@@ -47,7 +47,7 @@
   <img src="docs/media/pop.gif" width="320" alt="A drop falls from the menu bar, counts 3, 2, 1, 0, and pinches into two buttons, in dark and light appearance">
 </p>
 
-Three seconds before a meeting starts, a drop falls out of the menu bar under Tickdial and counts `3 2 1 0`, squashing harder on each beat. "0" lands on the start itself, and the drop pinches into two buttons:
+Three seconds before a meeting starts, a drop falls out of the menu bar under Tickdial and counts `3 2 1 0`, squashing harder on each beat. "0" lands on the start itself, holds for a moment, and the drop bursts into two buttons:
 
 - **Join:** the meeting app's icon (Zoom, Google Meet or Teams).
 - **+ notes**, if you use [Granola](#granola-optional): the same icon with a Granola badge, which joins and starts the note.

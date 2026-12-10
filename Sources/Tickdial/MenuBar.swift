@@ -135,7 +135,8 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func rehearsePop() { pop.rehearse() }
     @objc private func dropPop() { pop.close(animated: false) }
     @objc private func placePop() { pop.place() }
-    /// Queued behind the calendar reload that the same notification asks for.
+    /// This observer was added first, so this usually runs before the calendar reload that the
+    /// same notification asks for. The reload then schedules again with what it read.
     @objc private func replanPop() {
         DispatchQueue.main.async { self.pop.replan() }
     }

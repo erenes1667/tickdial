@@ -192,3 +192,18 @@ private func today(_ all: [Meeting], at now: String) -> [String] {
     #expect(Prefs(d) == p)
     d.removePersistentDomain(forName: name)
 }
+
+@Test func theMenuBarAndThePopUpPickTheSameOfTwoInOneMinute() {
+    let invite = Demo.meeting("Invite", Demo.date(9, 12), 60, .needsAction, Demo.zoom)
+    let standup = Demo.meeting("Standup", Demo.date(9, 12), 15, .accepted, Demo.zoom)
+    let calendar = Calendar.autoupdatingCurrent
+    for list in [[invite, standup], [standup, invite]] {
+        #expect(popTarget(list, now: Demo.date(9, 11, 59), counted: [])?.id == standup.id)
+        #expect(focusMeeting(list, now: Demo.date(9, 11, 59), calendar: calendar)?.id == standup.id)
+        #expect(focusMeeting(list, now: Demo.date(9, 12, 5), calendar: calendar)?.id == standup.id)
+    }
+    // A link beats an acceptance without one.
+    let room = Demo.meeting("Room", Demo.date(9, 12), 15, .accepted, nil)
+    #expect(popTarget([room, invite], now: Demo.date(9, 11), counted: [])?.id == invite.id)
+    #expect(focusMeeting([room, invite], now: Demo.date(9, 11), calendar: calendar)?.id == invite.id)
+}

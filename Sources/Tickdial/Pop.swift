@@ -14,6 +14,7 @@ final class PopState {
     var pressed: String?    // the button just clicked, held down while it takes
     var settled = false     // nothing moves any more: stop drawing frames
     var closedAt: Date?
+    @ObservationIgnored var frames = 0     // frames drawn, so a test can see the drawing stop
 }
 
 /// Just under the menu bar item, on its screen, even when the menu bar is tucked away.
@@ -31,8 +32,9 @@ let popEnter = 0.4
 /// The digit on the drop at `t` seconds from the start, as it is rolling in or sitting there.
 func popShown(t: Double, lead: Int) -> Int { popDigit(t: t + popRoll, lead: lead) }
 
-private let popSplitAt = 0.1        // "0" has faded out by now
-private let popRevealAt = [0.13, 0.2]   // Join first, then Join + notes
+private let popHold = 0.33          // "0" stands solid this long, then fades out in a few frames
+private let popSplitAt = 0.38       // and the drop bursts
+private let popRevealAt = [0.43, 0.51]   // Join first, then Join + notes: done about 0.65
 
 /// Where the button(s) are, measured from the pop-up's top left: tile and caption together.
 func popButtons(two: Bool) -> [CGRect] {
@@ -105,12 +107,8 @@ struct PopScene: View {
         let strength = count == 1 ? 0.16 : count == 2 ? 0.10 : count == 3 ? 0.06 : 0.045
         let wobble = still || count == 0 || settled < 0 ? 0 :
             strength * (exp(-3.4 * settled) * sin(2 * .pi * 2.4 * settled) / 0.72 - 0.45 * sin(.pi * unit((settled - 0.42) / 0.44)))
-        // On "1" a waist starts to form; the split at zero lets that tension go.
-        let tension = (still || service == nil ? 0 : count == 1 ? smooth((settled - 0.1) / 0.7) : count == 0 ? 1 : 0)
-            * (1 - unit(leaving / 0.08))
-
         // The halves fly a little past their places and spring back. Leaving runs it backwards.
-        let sep = still || service == nil ? 0 : spring(t - popSplitAt, 0.24, 0.6) * (1 - smooth((leaving - 0.06) / 0.12))
+        let sep = still || service == nil ? 0 : spring(t - popSplitAt, 0.2, 0.6) * (1 - smooth((leaving - 0.06) / 0.12))
         let rise = still ? 0 : unit((leaving - 0.16) / 0.18)
 
         let fall = still ? 1 : spring(age, 0.4, 0.6)
@@ -123,17 +121,16 @@ struct PopScene: View {
         let tie = still ? 0 : max(1 - unit(age / 0.2), rise > 0 && rise < 0.8 ? sin(.pi * rise / 0.8) : 0)
 
         let rects = popButtons(two: two)
-        let held = 27 * tension     // the waisted drop's two centres
         let xs = rects.enumerated().map { i, rect in
-            still ? rect.midX : between(centre.x + (two ? (i == 0 ? -held : held) / 2 : 0), rect.midX, sep)
+            still ? rect.midX : between(centre.x, rect.midX, sep)
         }
 
         // How far each icon has been uncovered, and the coral that is left behind it.
         func peel(_ i: Int) -> Double {
-            still ? unit((t - 0.12) / 0.18) : unit((t - popRevealAt[i]) / 0.14) * (1 - unit(leaving / 0.08))
+            still ? unit((t - 0.45) / 0.18) : unit((t - popRevealAt[i]) / 0.1) * (1 - unit(leaving / 0.08))
         }
         func drained(_ i: Int) -> Double {
-            still ? 0 : smooth((t - popRevealAt[i] - 0.12) / 0.16) * (1 - unit(leaving / 0.06))     // all back before they move
+            still ? 0 : smooth((t - popRevealAt[i] - 0.05) / 0.1) * (1 - unit(leaving / 0.06))     // all back before they move
         }
 
         return ZStack {
@@ -152,16 +149,16 @@ struct PopScene: View {
                     context.fill(neck, with: paint)
                 }
                 if still {
-                    context.opacity = 1 - unit((t - 0.04) / 0.1)
+                    context.opacity = 1 - unit((t - 0.35) / 0.1)
                     if service == nil { context.opacity = 1 }
                     context.fill(drop(centre.x, size, size), with: paint)
                     return
                 }
                 if two {
-                    let r = between(size - 5 * tension, 22, unit(sep))
+                    let r = between(size, 22, unit(sep))
                     let d = xs[1] - xs[0]
-                    let apart = unit((d - held) / (2 * r + 14 - held))
-                    let dip = between(0.22 * r * tension, r, apart * apart)
+                    let apart = unit(d / (2 * r + 14))
+                    let dip = r * apart * apart
                     if d < 0.5 {
                         context.fill(drop(centre.x, size * sx, size * sy), with: paint)
                     } else if apart < 0.97 {
@@ -170,7 +167,7 @@ struct PopScene: View {
                         for i in 0...1 { context.fill(drop(xs[i], r * (1 - drained(i)), r * (1 - drained(i))), with: paint) }
                     }
                 } else {
-                    // One button, or none: the one drop, drawn in at the waist like the other.
+                    // One button, or none: the one drop.
                     let left = service == nil ? 1 : 1 - drained(0)
                     context.fill(drop(centre.x, size * sx * left, size * sy * left), with: paint)
                 }
@@ -213,7 +210,7 @@ struct PopScene: View {
     private func digits(_ count: Int, since: Double) -> some View {
         let p = count == lead ? 1 : unit(since / popRoll)
         let out = unit(p / 0.45), come = unit((p - 0.45) / 0.55)     // never both at once
-        let away = service == nil ? 0 : unit((t - 0.04) / 0.06)
+        let away = service == nil ? 0 : unit((t - popHold) / 0.06)
         func glyph(_ n: Int, _ presence: Double, _ drop: CGFloat) -> some View {
             Text("\(n)").font(.system(size: 31, weight: .heavy).width(.compressed).monospacedDigit())
                 .scaleEffect(still ? 1 : 0.55 + 0.45 * presence)
@@ -243,10 +240,10 @@ struct PopScene: View {
                         peel: Double, at reveal: Double, leaving: Double, action: @escaping () -> Void,
                         @ViewBuilder logo: (Double) -> some View) -> some View {
         let hovered = state.hover == key, pressed = state.pressed == key
-        let land = still ? 1 : spring(t - reveal, 0.34, 0.55)
+        let land = still ? 1 : spring(t - reveal, 0.22, 0.6)
         let scale = (still ? 1 : 1.15 - 0.15 * land) * (still ? 1 : pressed ? 0.86 : hovered ? 1.08 : 1)
-        let turn = still ? 0 : 360 * (spring(t - reveal, 0.5, 0.82) - 1)
-        let there = still ? peel : unit((t - reveal - 0.1) / 0.08) * (1 - unit(leaving / 0.06))    // caption and edge
+        let turn = still ? 0 : 360 * (spring(t - reveal, 0.28, 0.85) - 1)
+        let there = still ? peel : unit((t - reveal - 0.06) / 0.08) * (1 - unit(leaving / 0.06))    // caption and edge
         let edge = there * (1 - unit((t - 1.5) / 0.5))
         let icon = CGPoint(x: x, y: y)
         return ZStack {
@@ -362,6 +359,7 @@ private struct PopLive: View {
     var body: some View {
         // Paused once everything has landed, so a pop-up left on screen costs nothing.
         TimelineView(.animation(paused: state.settled && state.closedAt == nil)) { time in
+            let _ = state.frames += 1
             PopScene(service: meeting.link?.service, granola: granola,
                      t: state.settled ? max(5, time.date.timeIntervalSince(meeting.start))
                                       : time.date.timeIntervalSince(meeting.start),
@@ -379,6 +377,13 @@ final class CountdownPop {
     private let anchor: () -> NSWindow?
     private(set) var panel: NSPanel?
     var pressed: String? { state.pressed }
+    var frames: Int { state.frames }
+    /// How long after the start Escape stays ours. The buttons stay up longer; the key should not.
+    var escapeHold = 10.0
+    /// What a press does. Tests replace it, so they never join anything.
+    lazy var act: (Meeting, _ note: Bool) -> Void = { [model] meeting, note in
+        if note { model.joinWithGranola(meeting) } else { model.openMeeting(meeting) }
+    }
     private(set) var meeting: Meeting?
     private(set) var armed: Date?           // the start the timer is aimed at
     private var dry = false
@@ -388,8 +393,9 @@ final class CountdownPop {
     private var state = PopState()
     private var ending: DispatchWorkItem?
     private var settling: DispatchWorkItem?
-    private var monitors: [Any] = []
-    private var activation: NSObjectProtocol?
+    private var releasing: DispatchWorkItem?
+    private(set) var monitors: [Any] = []
+    private(set) var activation: NSObjectProtocol?
     private var escape: EventHotKeyRef?
     private var escapeHandler: EventHandlerRef?
     private var awake: NSObjectProtocol?
@@ -460,7 +466,8 @@ final class CountdownPop {
     func show(_ meeting: Meeting, lead: Int, granola: Bool, dry: Bool) {
         close(animated: false)
         if !dry { counted.insert(meeting.start) }
-        guard anchor() != nil else { return }
+        // The open panel already shows the join buttons, and the pop-up would cover its top.
+        guard anchor() != nil, dry || !model.isOpen else { return }
         (self.meeting, self.dry, state) = (meeting, dry, PopState())
 
         let panel = PopPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -497,26 +504,29 @@ final class CountdownPop {
             },
         ].compactMap { $0 }
         watchEscape()
-        if !dry, let service = meeting.link?.service { watchJoin(service, from: meeting.start) }
+        if !dry, meeting.link != nil { watchJoin() }
 
         let left = meeting.start.timeIntervalSinceNow
         let settle = DispatchWorkItem { [state] in state.settled = true }
         settling = settle
         let work = DispatchWorkItem { [weak self] in self?.close() }
         ending = work
+        let release = DispatchWorkItem { [weak self] in self?.releaseEscape() }
+        releasing = release
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + left + escapeHold, execute: release)
         if meeting.link != nil { DispatchQueue.main.asyncAfter(deadline: .now() + left + 2.4, execute: settle) }
         DispatchQueue.main.asyncAfter(wallDeadline: .now() + left + popEnd(hasLink: meeting.link != nil), execute: work)
     }
 
     /// The button stays down for a moment, so a click never looks like the pop-up timing out.
-    private func press(note: Bool) {
+    func press(note: Bool) {
         guard let meeting, state.pressed == nil else { return }
         state.pressed = note ? "note" : "join"
         let dry = dry
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [self] in
+            // As the calendar has it now: the link may have been changed while the pop-up was up.
             if dry { NSLog("Pop-up dry run: pressed %@", note ? "Join + Granola" : "Join") }
-            else if note { model.joinWithGranola(meeting) }
-            else { model.openMeeting(meeting) }
+            else { act(model.meetings.first { $0.id == meeting.id } ?? meeting, note) }
             if self.meeting?.id == meeting.id { close() }
         }
     }
@@ -534,29 +544,46 @@ final class CountdownPop {
                             GetApplicationEventTarget(), 0, &escape)
     }
 
-    /// The meeting app coming to the front means you are already on your way in.
-    private func watchJoin(_ service: Service, from start: Date) {
-        let apps: [Service: [String]] = [.zoom: ["us.zoom.xos"], .teams: ["com.microsoft.teams2", "com.microsoft.teams"]]
-        guard let mine = apps[service] else { return }
+    private func releaseEscape() {
+        if let escape { UnregisterEventHotKey(escape) }
+        if let escapeHandler { RemoveEventHandler(escapeHandler) }
+        (escape, escapeHandler) = (nil, nil)
+    }
+
+    private func watchJoin() {
         activation = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            if let id = app?.bundleIdentifier, mine.contains(id), Date() >= start { self?.close() }
+            if let id = app?.bundleIdentifier { self?.activated(id) }
         }
+    }
+
+    /// The meeting app coming to the front means you are already on your way in. During the count
+    /// that is remembered and the pop-up goes at zero. (Only a change counts: Zoom already in front
+    /// from the call before says nothing about this one.)
+    func activated(_ bundleID: String) {
+        let apps: [Service: [String]] = [.zoom: ["us.zoom.xos"], .teams: ["com.microsoft.teams2", "com.microsoft.teams"]]
+        guard let meeting, !dry, let service = meeting.link?.service, apps[service]?.contains(bundleID) == true else { return }
+        let wait = meeting.start.timeIntervalSinceNow
+        guard wait > 0 else { return close() }
+        ending?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.close() }
+        ending = work
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + wait, execute: work)
     }
 
     func close(animated: Bool = true) {
         guard let panel, meeting != nil else { return }
         ending?.cancel()
         settling?.cancel()
+        releasing?.cancel()
+        releaseEscape()
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
         if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
-        if let escape { UnregisterEventHotKey(escape) }
-        if let escapeHandler { RemoveEventHandler(escapeHandler) }
         if let awake { ProcessInfo.processInfo.endActivity(awake) }
-        (activation, escape, escapeHandler, awake) = (nil, nil, nil, nil)
+        (activation, awake) = (nil, nil)
         (self.panel, meeting) = (nil, nil)
         func remove() {
             panel.orderOut(nil)
