@@ -44,13 +44,15 @@
 ## Countdown pop-up
 
 <p align="center">
-  <img src="docs/media/pop.gif" width="320" alt="A drop falls from the menu bar, counts 3, 2, 1, 0, and splits into two round buttons, in dark and light appearance">
+  <img src="docs/media/pop.gif" width="320" alt="A drop falls from the menu bar, counts 3, 2, 1, 0, and pinches into two buttons, in dark and light appearance">
 </p>
 
-Three seconds before a meeting starts, a drop falls out of the menu bar under Tickdial and counts `3 2 1 0`. At zero it splits into buttons:
+Three seconds before a meeting starts, a drop falls out of the menu bar under Tickdial and counts `3 2 1 0`. As the meeting starts it pinches into two buttons:
 
-- the meeting app (Zoom, Google Meet or Teams), which joins,
-- and, if you use [Granola](#granola-optional), a second one that joins and starts the note.
+- the meeting app's icon (Zoom, Google Meet or Teams), which joins,
+- and, if you use [Granola](#granola-optional), a wider one with both icons that joins and starts the note.
+
+Point at a button to see what it does. When it leaves, it pulls back up into the menu bar.
 
 A meeting with no join link gets the countdown only. It never takes the keyboard, and it leaves after a minute, when you press a button, press Escape, click elsewhere, or join some other way. Declined invites get none, and neither does a meeting that began while the Mac was asleep.
 

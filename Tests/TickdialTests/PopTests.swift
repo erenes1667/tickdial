@@ -135,7 +135,7 @@ private func click(_ window: NSWindow, x: CGFloat, y: CGFloat) {
 @MainActor @Test func eachButtonTakesItsClickAndTheEmptySpaceDoesNot() async throws {
     let meeting = call("A", Date().addingTimeInterval(0.5))
     let (pop, _, _) = rig([meeting])
-    for x in [popSize.width / 2 - 31, popSize.width / 2 + 31] {
+    for x in popButtons(two: true).map(\.midX) {
         pop.show(meeting, lead: 3, granola: true, dry: true)
         try await Task.sleep(for: .seconds(2.2))     // landed and split
         let window = try #require(pop.panel)
@@ -169,11 +169,14 @@ private func click(_ window: NSWindow, x: CGFloat, y: CGFloat) {
     #expect(pop.armed == nil)
 }
 
-/// Pixels that differ from clear, to check what the scene draws.
+/// Pixels that differ from clear, to check what the scene draws. Into our own cleared bitmap:
+/// ImageRenderer's cgImage can hand back an earlier picture when there is nothing to draw.
 @MainActor private func ink(_ scene: PopScene) -> Int {
-    let renderer = ImageRenderer(content: scene)
-    let image = renderer.cgImage!
-    let rep = NSBitmapImageRep(cgImage: image)
+    let canvas = CGContext(data: nil, width: Int(popSize.width), height: Int(popSize.height), bitsPerComponent: 8, bytesPerRow: 0,
+                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    canvas.clear(CGRect(origin: .zero, size: popSize))
+    ImageRenderer(content: scene).render { _, draw in draw(canvas) }
+    let rep = NSBitmapImageRep(cgImage: canvas.makeImage()!)
     var n = 0
     for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
         for y in stride(from: 0, to: rep.pixelsHigh, by: 2) where rep.colorAt(x: x, y: y)!.alphaComponent > 0.5 { n += 1 }
@@ -192,4 +195,23 @@ private func click(_ window: NSWindow, x: CGFloat, y: CGFloat) {
     #expect(one > 100 && Double(two) > Double(one) * 1.6)
     // Reduce Motion: the disc is already in place as it fades in.
     #expect(ink(scene(.zoom, granola: true, t: -2.5, still: true)) > 100)
+}
+
+@Test func thePointerFindsTheButtonUnderIt() {
+    let two = popButtons(two: true)
+    #expect(two[0].maxX < two[1].minX && two.allSatisfy { CGRect(origin: .zero, size: popSize).contains($0) })
+    #expect(popHover(CGPoint(x: two[0].midX, y: two[0].midY), two: true) == "join")
+    #expect(popHover(CGPoint(x: two[1].midX, y: two[1].midY), two: true) == "note")
+    #expect(popHover(CGPoint(x: 5, y: 5), two: true) == nil)
+    #expect(popHover(CGPoint(x: popSize.width / 2, y: 42), two: false) == "join")
+}
+
+@MainActor @Test func whenItLeavesItGoesBackUpIntoTheMenuBar() {
+    func scene(_ closing: Double, still: Bool = false) -> PopScene {
+        PopScene(service: .zoom, granola: true, t: 5, lead: 3, still: still, closing: closing)
+    }
+    #expect(ink(scene(0)) > 100)
+    #expect(ink(scene(0.34)) == 0)
+    let left = ink(scene(0.34, still: true))
+    #expect(left == 0, "\(left) pixels left")
 }

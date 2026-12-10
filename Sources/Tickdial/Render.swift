@@ -307,11 +307,15 @@ private struct PopStage: View {
     var granola = true
     var service: Service? = .zoom
     var still = false
+    var hover: String?
+    var closing = 0.0
 
     var body: some View {
         // The item's middle sits 110 from the left, so the pop-up lines up under it.
         let before = (t ?? -60) < 0
-        ZStack(alignment: .top) {
+        let state = PopState()
+        state.hover = hover
+        return ZStack(alignment: .top) {
             Color(backdrop(dark))
             HStack(spacing: 0) {
                 Text(before ? "Design review in 1m" : "Design review 45m").frame(width: 180)
@@ -324,8 +328,13 @@ private struct PopStage: View {
             .frame(height: 28)
             .background(Color(RGBA(hex: dark ? 0x1E1E1E : 0xECECEC)))
             if let t {
-                PopScene(service: service, granola: granola, t: t, lead: 3, still: still)
+                PopScene(service: service, granola: granola, t: t, lead: 3, still: still, closing: closing, state: state)
                     .position(x: 110, y: 29 + popSize.height / 2)
+            }
+            // Where the pointer is in the film (the real one is the system's).
+            if let hover, let rect = popButtons(two: granola).dropFirst(hover == "note" ? 1 : 0).first {
+                Image(nsImage: NSCursor.arrow.image)
+                    .position(x: 110 - popSize.width / 2 + rect.midX + 10, y: 29 + rect.midY + 14)
             }
         }
         .frame(width: 320, height: 136)
@@ -341,16 +350,18 @@ private func popStills(into dir: URL) throws {
     for dark in [true, false] {
         let suffix = dark ? "dark" : "light"
         try still("pop-before-\(suffix)", PopStage(t: nil, dark: dark), dark: dark)
-        try still("pop-count-\(suffix)", PopStage(t: -1.5, dark: dark), dark: dark)
+        try still("pop-count-\(suffix)", PopStage(t: -1.9, dark: dark), dark: dark)
         try still("pop-buttons-\(suffix)", PopStage(t: 3, dark: dark), dark: dark)
+        try still("pop-hover-\(suffix)", PopStage(t: 3, dark: dark, hover: "note"), dark: dark)
     }
     try still("pop-one-button", PopStage(t: 3, dark: true, granola: false), dark: true)
     try still("pop-meet", PopStage(t: 3, dark: true, service: .meet), dark: true)
-    try still("pop-no-link", PopStage(t: 0.3, dark: true, service: nil), dark: true)
-    try still("pop-reduce-motion", PopStage(t: -1.5, dark: true, still: true), dark: true)
+    try still("pop-no-link", PopStage(t: 0.1, dark: true, service: nil), dark: true)
+    try still("pop-reduce-motion", PopStage(t: -1.9, dark: true, still: true), dark: true)
 }
 
-/// pop.mp4 and pop.gif: 3, 2, 1, 0 and the split into two buttons, dark above light, real speed.
+/// pop.mp4 and pop.gif, real speed, dark above light: the count, the split, a hover on each
+/// button and the way back up; then the same with Reduce Motion.
 @MainActor
 private func popFilm(into dir: URL) throws {
     guard let ffmpeg = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]
@@ -358,13 +369,25 @@ private func popFilm(into dir: URL) throws {
     let temp = FileManager.default.temporaryDirectory.appendingPathComponent("tickdial-pop-\(getpid())")
     try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: temp) }
-    let fps = 60.0, from = -3.6, to = 2.6
-    for n in 0..<Int((to - from) * fps) {
-        let t = from + Double(n) / fps
-        let both = VStack(spacing: 4) {
-            PopStage(t: t, dark: true)
-            PopStage(t: t, dark: false).environment(\.colorScheme, .light)
+    let fps = 60.0, from = -3.95, leave = 2.8, end = 3.5     // in the pop-up's own time
+    let part = end - from
+    for n in 0..<Int(part * 2 * fps) {
+        let v = Double(n) / fps
+        let still = v >= part
+        let t = from + (still ? v - part : v)
+        let hover: String? = still || t >= leave ? nil : t >= 1.8 ? "note" : t >= 0.9 ? "join" : nil
+        func stage(_ dark: Bool) -> PopStage {
+            PopStage(t: t, dark: dark, still: still, hover: hover, closing: max(0, t - leave))
         }
+        let both = VStack(spacing: 4) {
+            stage(true)
+            stage(false).environment(\.colorScheme, .light)
+            Text(still ? "Reduce Motion on" : "Reduce Motion off")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(height: 20)
+        }
+        .frame(width: 320)
         .background(Color.black)
         try autoreleasepool {
             try save(both, dark: true, to: temp.appendingPathComponent(String(format: "f%04d.png", n)), scale: 3)
